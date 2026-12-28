@@ -21,7 +21,7 @@ export function destinationUrl(id, config) {
   throw new Error(`Unsupported destination: ${id}`);
 }
 
-const X_RESERVED_PATHS = new Set(['home', 'explore', 'notifications', 'messages', 'i', 'compose', 'settings', 'search', 'login', 'logout', 'signup', 'tos', 'privacy', 'jobs', 'bookmarks', 'lists', 'communities', 'premium']);
+const X_RESERVED_PATHS = new Set(['home', 'explore', 'notifications', 'messages', 'i', 'compose', 'settings', 'search', 'login', 'logout', 'signup', 'tos', 'privacy', 'jobs', 'bookmarks', 'lists', 'communities', 'premium', 'follow', 'chat', 'calls', 'grok', 'history']);
 function parseXHandleFromHref(href, baseUrl) {
   if (!href) return null;
   try {
@@ -33,10 +33,11 @@ function parseXHandleFromHref(href, baseUrl) {
 
 export async function readXAccount(page, timeout = 60000) {
   return waitUntilReady(page, async () => {
-    // 1. Primary left-nav Profile link (works even when collapsed to icon-only on MacBook screens)
+    // 1. Profile link by data-testid, aria-label, or visible text "Profile" (new X UI)
     for (const locator of [
       page.getByTestId('AppTabBar_Profile_Link'),
-      page.locator('a[data-testid="AppTabBar_Profile_Link"], nav[role="navigation"] a[aria-label="Profile"], header a[aria-label="Profile"]')
+      page.getByRole('link', { name: /^Profile$/i }),
+      page.locator('a[data-testid="AppTabBar_Profile_Link"], nav a[aria-label="Profile"], header a[aria-label="Profile"]')
     ]) {
       const first = locator.first();
       if (await first.count().catch(() => 0)) {
@@ -44,7 +45,7 @@ export async function readXAccount(page, timeout = 60000) {
         if (handle) return handle;
       }
     }
-    // 2. Account switcher button (check UserAvatar-Container-<handle>, aria-label, and textContent)
+    // 2. Legacy Account switcher button
     const account = page.getByTestId('SideNav_AccountSwitcher_Button').first();
     if (await account.count().catch(() => 0)) {
       const avatarTestId = await account.locator('[data-testid^="UserAvatar-Container-"]').first().getAttribute('data-testid').catch(() => null);
@@ -54,17 +55,33 @@ export async function readXAccount(page, timeout = 60000) {
       const textMatch = text.match(/@([A-Za-z0-9_]{1,15})\b/);
       if (textMatch) return textMatch[1];
     }
-    // 3. Fallback: inspect logged-in home composer avatar or X initial state in the DOM
-    const domHandle = await page.evaluate(() => {
-      const composerAvatar = document.querySelector('[data-testid="primaryColumn"] [data-testid^="UserAvatar-Container-"], [data-testid="SideNav_AccountSwitcher_Button"] [data-testid^="UserAvatar-Container-"]');
-      const tid = composerAvatar?.getAttribute('data-testid') || '';
-      const m = tid.match(/^UserAvatar-Container-([A-Za-z0-9_]{1,15})$/);
-      if (m) return m[1];
+    // 3. New X UI left-sidebar DOM scan (Profile link href + bottom-left @handle badge)
+    const domHandle = await page.evaluate((reserved) => {
+      const reservedSet = new Set(reserved);
+      const leftBound = window.innerWidth * 0.35;
+      for (const a of document.querySelectorAll('a[href]')) {
+        const r = a.getBoundingClientRect();
+        if (!r.width || r.left > leftBound) continue;
+        if (/^profile$/i.test((a.innerText || a.getAttribute('aria-label') || '').trim())) {
+          const m = new URL(a.href, location.href).pathname.match(/^\/([A-Za-z0-9_]{1,15})\/?$/);
+          if (m && !reservedSet.has(m[1].toLowerCase())) return m[1];
+        }
+      }
+      for (const el of document.querySelectorAll('button, [role="button"], aside *, nav *, header *')) {
+        const r = el.getBoundingClientRect();
+        if (!r.width || r.left > leftBound || r.top < window.innerHeight * 0.5) continue;
+        const m = (el.innerText || '').match(/(?:^|\s)@([A-Za-z0-9_]{1,15})(?:\s|$)/);
+        if (m) return m[1];
+      }
+      const avatar = document.querySelector('[data-testid^="UserAvatar-Container-"]');
+      const tid = avatar?.getAttribute('data-testid') || '';
+      const am = tid.match(/^UserAvatar-Container-([A-Za-z0-9_]{1,15})$/);
+      if (am) return am[1];
       const state = window.__INITIAL_STATE__;
       const uid = state?.session?.user_id;
       const screenName = uid && state?.entities?.users?.entities?.[uid]?.screen_name;
       return typeof screenName === 'string' && /^[A-Za-z0-9_]{1,15}$/.test(screenName) ? screenName : null;
-    }).catch(() => null);
+    }, [...X_RESERVED_PATHS]).catch(() => null);
     if (domHandle) return domHandle;
   }, { timeout, message: 'X has not finished loading its account controls after 60 seconds. Your session may still be signed in; leave the worker tab open and try Check again.' });
 }
