@@ -28,7 +28,7 @@ function planInstructions(input) {
   if (input.stage === 'recovery_probe') return planSystem + ' This is an isolated local practice screen with a blocked preview, not a social network composer. Its supplied Continue button only removes the practice blocker and opens the local preview. Choose that navigation button when visible; nothing can be published here.';
   return planSystem;
 }
-const platforms = new Set(['instagram_android', 'instagram_web', 'linkedin', 'x', 'youtube', 'whatsapp', 'telegram', 'manychat']);
+const platforms = new Set(['linkedin', 'x', 'youtube', 'whatsapp', 'telegram']);
 const controlRoles = new Set(['button', 'link', 'menuitem', 'scroll_region', 'tab']);
 const dayOf = now => new Date(now).toISOString().slice(0, 10);
 const nextDay = now => Date.parse(dayOf(now)) + 86400000;

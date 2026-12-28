@@ -54,18 +54,51 @@ export async function assertNoChallenge(page) {
   if (await challenge.first().isVisible().catch(() => false)) throw new InterventionError('Complete the CAPTCHA or two-factor check in the worker browser, then choose Continue.');
 }
 export async function pasteCaption(page, locator, text) {
+  const expected = text.replace(/\r\n/g, '\n').trim();
+  const selectAllKey = process.platform === 'darwin' ? 'Meta+A' : 'Control+A';
+  const pasteKey = process.platform === 'darwin' ? 'Meta+V' : 'Control+V';
+  const matches = async () => (await readCaption(locator)).replace(/\r\n/g, '\n').trim() === expected;
+
   await locator.click();
+  // 1. Native clipboard shortcut path
   try {
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin });
     await page.evaluate(value => navigator.clipboard.writeText(value), text);
-    await locator.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A');
-    await locator.press(process.platform === 'darwin' ? 'Meta+V' : 'Control+V');
-    const current = await readCaption(locator);
-    if (current.replace(/\r\n/g, '\n').trim() === text.replace(/\r\n/g, '\n').trim()) return;
-  } catch { /* fill() inserts complete Unicode strings without keyboard-layout dependence. */ }
+    await locator.press(selectAllKey);
+    await locator.press(pasteKey);
+    if (await matches()) return;
+  } catch { /* Fall through to macOS-safe synthetic paste event. */ }
+
+  // 2. macOS-safe synthetic ClipboardEvent('paste') — bypasses Cocoa Cmd+V menu interception in CDP
+  try {
+    await locator.click();
+    await locator.press(selectAllKey);
+    await locator.press('Backspace');
+    await locator.evaluate((el, value) => {
+      const target = document.activeElement && el.contains(document.activeElement) ? document.activeElement : el;
+      const dt = new DataTransfer();
+      dt.setData('text/plain', value);
+      target.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }));
+    }, text);
+    await wait(120);
+    if (await matches()) return;
+  } catch { /* Fall through to keyboard insertText / fill. */ }
+
+  // 3. CDP Input.insertText line-by-line (safe for Draft.js, Lexical, TipTap, Quill, and YouTube)
+  try {
+    await locator.click();
+    await locator.press(selectAllKey);
+    await locator.press('Backspace');
+    const lines = text.replace(/\r\n/g, '\n').split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i]) await page.keyboard.insertText(lines[i]);
+      if (i < lines.length - 1) await page.keyboard.press('Shift+Enter');
+    }
+    await wait(120);
+    if (await matches()) return;
+  } catch { /* Fall through to final check / fill. */ }
+
   if (await locator.locator('[data-contents="true"]').count() || await locator.getAttribute('data-lexical-editor') === 'true' || await locator.getAttribute('data-chat-input-editor') === 'tiptap') {
-    // Draft.js owns its DOM. fill() bypasses that state and can append duplicate
-    // text on the next React update. Fail safely rather than mutate it directly.
     throw new Error('The rich-text editor did not accept the caption through the clipboard. Nothing was published; retry after checking the active composer.');
   }
   await locator.fill(text);

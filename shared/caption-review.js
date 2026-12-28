@@ -1,5 +1,5 @@
 ﻿// Copyright (c) 2026 Mrinal. Deterministic review of supplied captions, not external fact verification.
-const platforms=['instagram','linkedin','x','youtubeDA','youtubeCS','manychat','whatsapp','telegram'];
+const platforms=['linkedin','x','youtubeDA','youtubeCS','whatsapp','telegram'];
 const monthNames='jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
 const months={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
 const labels={vacancies:'Vacancies',deadline:'Deadline date',deadlineYear:'Deadline year',deadlineTime:'Deadline time',salary:'Monthly pay',marks:'Minimum marks'};

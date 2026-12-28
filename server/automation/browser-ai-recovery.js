@@ -4,10 +4,9 @@ import {planNavigation} from './ai-plan-wait.js';
 
 const ORIGINS={
   linkedin:['https://www.linkedin.com','https://linkedin.com'],
-  instagram:['https://www.instagram.com','https://instagram.com'],instagram_web:['https://www.instagram.com','https://instagram.com'],
   x:['https://x.com','https://www.x.com'],
   youtube:['https://www.youtube.com'],youtubeDA:['https://www.youtube.com'],youtubeCS:['https://www.youtube.com'],
-  manychat:['https://app.manychat.com'],whatsapp:['https://web.whatsapp.com'],
+  whatsapp:['https://web.whatsapp.com'],
   telegram:['https://web.telegram.org']
 };
 const GOAL_LABELS={open_composer:['Create','Create a post','Start a post','Photo/video','Photo/video post'],open_media_picker:['Add media','Media','Add photos','Photo/video'],open_edit:['Edit','Edit info'],open_music:['Music','Audio','Add music','Add audio'],open_audio:['Music','Audio','Add music','Add audio'],open_preview:['Next'],advance_editor:['Next','Previous','Back'],close_navigation:['Close','Previous','Back']};

@@ -1,43 +1,74 @@
 // Copyright (c) 2026 Mrinal. All rights reserved.
-import { usesInstagramAndroid } from '../../shared/instagram.js';
 import { navigate, firstVisible, clickAny, dismissCookies, assertNoChallenge, pasteCaption, verifyCaption, waitForImages, preparedButton, uploadImages, finishPost, InterventionError, AccountMismatchError, ReadinessError, NetworkError, waitUntilReady } from './utils.js';
 import { setupErrors } from '../config.js';
-import { prepareManychat } from './manychat.js';
-import { manychatLoginUrl, verifyManychatAccount } from './manychat-login.js';
-import { instagramBaseline, instagramPublication } from './instagram-reference.js';
 import { checkWhatsAppLogin, prepareWhatsApp } from './whatsapp.js';
 import { telegramWebUrl } from '../../shared/telegram.js';
 import { checkTelegramLogin, prepareTelegram } from './telegram.js';
 import { publicationBaseline, confirmPublication } from './publication.js';
 import { prepareXSubmit } from './x-submit.js';
 import { recoverablePage } from './recoverable-page.js';
-import { selectedMediaKind, prepareInstagramReel, prepareLinkedInVideo, prepareLinkedInDocument, prepareXVideo } from './media-posts.js';
+import { selectedMediaKind, prepareLinkedInVideo, prepareLinkedInDocument, prepareXVideo } from './media-posts.js';
 import { prepareYouTubeUpload } from './youtube-upload.js';
-import {uploadOrderedImages,verifyOrderedImages} from './ordered-images.js';
+import { uploadOrderedImages, verifyOrderedImages } from './ordered-images.js';
 
 export function destinationUrl(id, config) {
   const p = config.platforms[id];
-  if (id === 'instagram') return 'https://www.instagram.com/';
   if (id === 'linkedin') return p.companyPageUrl;
   if (id === 'x') return 'https://x.com/home';
   if (id === 'whatsapp') return 'https://web.whatsapp.com/';
   if (id === 'telegram') return telegramWebUrl(p.channelUrl);
   if (id.startsWith('youtube')) return p.channelId ? `https://www.youtube.com/channel/${p.channelId}/posts` : `https://www.youtube.com/@${p.handle}`;
-  return p.flowUrl || 'https://manychat.com/';
+  throw new Error(`Unsupported destination: ${id}`);
+}
+
+const X_RESERVED_PATHS = new Set(['home', 'explore', 'notifications', 'messages', 'i', 'compose', 'settings', 'search', 'login', 'logout', 'signup', 'tos', 'privacy', 'jobs', 'bookmarks', 'lists', 'communities', 'premium']);
+function parseXHandleFromHref(href, baseUrl) {
+  if (!href) return null;
+  try {
+    const match = new URL(href, baseUrl).pathname.match(/^\/([A-Za-z0-9_]{1,15})\/?$/);
+    if (match && !X_RESERVED_PATHS.has(match[1].toLowerCase())) return match[1];
+  } catch { /* ignore malformed href */ }
+  return null;
 }
 
 export async function readXAccount(page, timeout = 60000) {
   return waitUntilReady(page, async () => {
-    const profile = page.getByTestId('AppTabBar_Profile_Link');
-    if (await profile.isVisible().catch(() => false)) {
-      const href = await profile.getAttribute('href');
-      const match = href && new URL(href, page.url()).pathname.match(/^\/([A-Za-z0-9_]{1,15})\/?$/);
-      if (match) return match[1];
+    // 1. Primary left-nav Profile link (works even when collapsed to icon-only on MacBook screens)
+    for (const locator of [
+      page.getByTestId('AppTabBar_Profile_Link'),
+      page.locator('a[data-testid="AppTabBar_Profile_Link"], nav[role="navigation"] a[aria-label="Profile"], header a[aria-label="Profile"]')
+    ]) {
+      const first = locator.first();
+      if (await first.count().catch(() => 0)) {
+        const handle = parseXHandleFromHref(await first.getAttribute('href').catch(() => null), page.url());
+        if (handle) return handle;
+      }
     }
-    const account = page.getByTestId('SideNav_AccountSwitcher_Button');
-    if (await account.isVisible().catch(() => false)) return (await account.textContent())?.match(/@([A-Za-z0-9_]{1,15})\b/)?.[1];
-  }, { timeout, message: 'X has not finished loading its account controls after 60 seconds. Your session may still be signed in; leave the worker tab open and try Open & check again.' });
+    // 2. Account switcher button (check UserAvatar-Container-<handle>, aria-label, and textContent)
+    const account = page.getByTestId('SideNav_AccountSwitcher_Button').first();
+    if (await account.count().catch(() => 0)) {
+      const avatarTestId = await account.locator('[data-testid^="UserAvatar-Container-"]').first().getAttribute('data-testid').catch(() => null);
+      const avatarMatch = avatarTestId?.match(/^UserAvatar-Container-([A-Za-z0-9_]{1,15})$/);
+      if (avatarMatch) return avatarMatch[1];
+      const text = `${await account.getAttribute('aria-label').catch(() => '') || ''} ${await account.textContent().catch(() => '') || ''}`;
+      const textMatch = text.match(/@([A-Za-z0-9_]{1,15})\b/);
+      if (textMatch) return textMatch[1];
+    }
+    // 3. Fallback: inspect logged-in home composer avatar or X initial state in the DOM
+    const domHandle = await page.evaluate(() => {
+      const composerAvatar = document.querySelector('[data-testid="primaryColumn"] [data-testid^="UserAvatar-Container-"], [data-testid="SideNav_AccountSwitcher_Button"] [data-testid^="UserAvatar-Container-"]');
+      const tid = composerAvatar?.getAttribute('data-testid') || '';
+      const m = tid.match(/^UserAvatar-Container-([A-Za-z0-9_]{1,15})$/);
+      if (m) return m[1];
+      const state = window.__INITIAL_STATE__;
+      const uid = state?.session?.user_id;
+      const screenName = uid && state?.entities?.users?.entities?.[uid]?.screen_name;
+      return typeof screenName === 'string' && /^[A-Za-z0-9_]{1,15}$/.test(screenName) ? screenName : null;
+    }).catch(() => null);
+    if (domHandle) return domHandle;
+  }, { timeout, message: 'X has not finished loading its account controls after 60 seconds. Your session may still be signed in; leave the worker tab open and try Check again.' });
 }
+
 export async function readYouTubeChannel(page, expected, timeout = 60000) {
   const metadata = await waitUntilReady(page, () => page.evaluate(() => {
     const data = window.ytInitialData?.metadata?.channelMetadataRenderer;
@@ -45,23 +76,14 @@ export async function readYouTubeChannel(page, expected, timeout = 60000) {
     const vanity = data.vanityChannelUrl || data.ownerUrls?.find(url => /\/@/.test(url));
     return vanity ? { id: data.externalId, name: data.title, handle: new URL(vanity).pathname.replace(/^\/@/, '').replace(/\/$/, '') } : null;
   }), { timeout, message: 'YouTube is still loading channel information. Leave the worker tab open and try Open & check again.' });
-  if (!/^UC[\w-]{22}$/.test(metadata.id) || metadata.handle.toLowerCase() !== expected.handle.toLowerCase() || metadata.name !== expected.channelName || expected.channelId && metadata.id !== expected.channelId) throw new AccountMismatchError('The loaded YouTube channel does not match the configured name, handle, and channel ID. Check Connections before continuing.');
+  if (!/^UC[\w-]{22}$/.test(metadata.id) || metadata.handle.toLowerCase() !== expected.handle.toLowerCase() || metadata.name !== expected.channelName || (expected.channelId && metadata.id !== expected.channelId)) throw new AccountMismatchError('The loaded YouTube channel does not match the configured name, handle, and channel ID. Check Connections before continuing.');
   return metadata;
 }
 
 async function verifyIdentity(page, id, config, maySwitch = true, step = async () => {}) {
   await assertNoChallenge(page);
   const p = config.platforms[id];
-  if (id === 'instagram') {
-    const link = await firstVisible([
-      page.getByRole('link', { name: /(?:^|\s)profile$/i }),
-      page.locator('a').filter({ has: page.locator('img[alt$="profile picture"]') }).filter({ hasText: /^Profile$/i })
-    ], 15000);
-    const href = await link.getAttribute('href');
-    const handle = href ? new URL(href, page.url()).pathname.replace(/^\/|\/$/g, '') : '';
-    if (!/^[\w.]+$/.test(handle)) throw new Error('The Instagram profile link could not be read.');
-    if (handle.toLowerCase() !== p.handle.toLowerCase()) throw new AccountMismatchError(`Instagram is signed in as @${handle}; Connections expects @${p.handle}. Update the expected handle or switch accounts, then continue.`);
-  } else if (id === 'x') {
+  if (id === 'x') {
     await step('Waiting for X account controls to finish loading…');
     const handle = await readXAccount(page);
     if (handle.toLowerCase() !== p.handle.toLowerCase()) throw new AccountMismatchError(`X is signed in as @${handle}; Connections expects @${p.handle}. Update the expected handle or switch accounts.`);
@@ -70,7 +92,6 @@ async function verifyIdentity(page, id, config, maySwitch = true, step = async (
     if (!new URL(page.url()).pathname.startsWith(expectedPath)) throw new InterventionError('LinkedIn did not open the configured company admin page. Check your page-manager access.');
     await page.getByText(p.companyName, { exact: true }).first().waitFor({ state: 'visible', timeout: 15000 });
   } else if (id.startsWith('youtube')) {
-    // Verify the active account menu, never just a public channel heading.
     await step(`Waiting for YouTube · ${p.channelName}…`);
     await clickAny([page.locator('#avatar-btn'), page.getByRole('button', { name: /account menu|account photo|profile picture/i })], 60000);
     const menu = await firstVisible([page.locator('ytd-multi-page-menu-renderer'), page.locator('yt-multi-page-menu-renderer')], 60000);
@@ -84,7 +105,6 @@ async function verifyIdentity(page, id, config, maySwitch = true, step = async (
         try {
           await step(`Switching YouTube to ${p.channelName}…`);
           await menu.getByText('Switch account', { exact: true }).click();
-          // Match both exact identity fields inside the account's option.
           const account = page.getByRole('option').filter({ has: page.getByText(p.channelName, { exact: true }) }).filter({ has: page.getByText(`@${p.handle}`, { exact: true }) });
           await account.first().waitFor({ state: 'visible', timeout: 60000 });
           if (await account.count() !== 1) throw new Error('Ambiguous channel name');
@@ -96,7 +116,6 @@ async function verifyIdentity(page, id, config, maySwitch = true, step = async (
           if (await notice.isVisible().catch(() => false)) await notice.click();
           if (!await navigation) throw new Error('YouTube did not finish switching accounts within 30 seconds.');
           await page.waitForLoadState('domcontentloaded');
-          // Switching is not proof of identity. Re-open the menu and verify both fields.
           await verifyIdentity(page, id, config, false, step);
           return;
         } catch (error) {
@@ -109,9 +128,6 @@ async function verifyIdentity(page, id, config, maySwitch = true, step = async (
       throw new AccountMismatchError(`Active YouTube account is "${name}" (@${handle}). Switch to "${p.channelName}" (@${p.handle}) using YouTube's account menu, then continue.`);
     }
     await page.keyboard.press('Escape');
-  } else if (id === 'manychat') {
-    await step('Waiting for ManyChat workspace controls...');
-    await verifyManychatAccount(page, config);
   }
 }
 
@@ -122,7 +138,7 @@ export async function checkLogin({ page, id, config, step, requireEmpty, ai, own
   const resolved = structuredClone(config);
   try {
     if (id.startsWith('youtube') && (!resolved.platforms[id].handle || !resolved.platforms[id].channelName)) return { status: 'needs_setup', message: 'Add the YouTube channel name and handle in Connections. The channel ID will be detected automatically.' };
-    await navigate(page, id === 'manychat' ? manychatLoginUrl(resolved) : destinationUrl(id, resolved), step);
+    await navigate(page, destinationUrl(id, resolved), step);
     await dismissCookies(page);
     if (id.startsWith('youtube')) {
       await step('Detecting the YouTube channel ID...');
@@ -143,7 +159,7 @@ export async function checkLogin({ page, id, config, step, requireEmpty, ai, own
     const missingSetup = setupErrors(resolved, [id]);
     if (missingSetup.length) return { status: 'needs_setup', message: missingSetup.join(' '), discoveredId, discoveredHandle, detectedSettings };
     await verifyIdentity(page, id, resolved, true, step);
-    return { status: 'verified', message: id.startsWith('youtube') ? 'Channel identity verified. The worker switches to this channel automatically before its post.' : id === 'manychat' ? 'Signed-in ManyChat workspace verified. The Instagram connection is checked again in the automation builder.' : 'Account identity verified', discoveredId, discoveredHandle, detectedSettings };
+    return { status: 'verified', message: id.startsWith('youtube') ? 'Channel identity verified. The worker switches to this channel automatically before its post.' : 'Account identity verified', discoveredId, discoveredHandle, detectedSettings };
   } catch (error) {
     const status = error instanceof AccountMismatchError ? 'wrong_account' : error instanceof ReadinessError ? 'loading_timeout' : error instanceof NetworkError ? 'network_error' : error instanceof InterventionError ? 'needs_login' : 'verification_failed';
     return { status, message: error instanceof InterventionError || error instanceof NetworkError ? error.message.replace(/then (?:choose )?continue\./gi, 'then click Open & check again.') : 'The account could not be verified. Check the expected account in Connections and the worker browser, then click Open & check again. This does not necessarily mean you are signed out.', discoveredId, discoveredHandle, detectedSettings };
@@ -151,15 +167,10 @@ export async function checkLogin({ page, id, config, step, requireEmpty, ai, own
 }
 
 export async function automate(ctx) {
-  const kind=selectedMediaKind(ctx);
-  if(ctx.media?.some(media=>(media.kind||'image')!==kind))throw new InterventionError('This destination contains mixed media types. Choose images, one video, or one PDF before continuing.');
-  if(kind==='document'&&!['linkedin','whatsapp','telegram'].includes(ctx.id))throw new InterventionError('This destination does not support PDF document uploads. Nothing was published.');
-  if(kind==='video'&&usesInstagramAndroid(ctx.instagram,ctx.id))throw new InterventionError('Video/Reel uploads use the Web route. Choose Web for this video before continuing.');
-  if(ctx.page&&ctx.navigationAI?.state().automatic)ctx={...ctx,page:recoverablePage(ctx.page,{ai:ctx.navigationAI,platform:ctx.id.startsWith('youtube')?'youtube':ctx.id==='instagram'?'instagram_web':ctx.id,signal:ctx.signal,step:ctx.step,reportRecovery:ctx.reportRecovery,canRecover:ctx.canRecoverNavigation})};
-  if(usesInstagramAndroid(ctx.instagram,ctx.id)){
-    if(!ctx.instagramWorker)throw new InterventionError('The Android Instagram worker is unavailable.');
-    return ctx.instagramWorker.run(ctx);
-  }
+  const kind = selectedMediaKind(ctx);
+  if (ctx.media?.some(media => (media.kind || 'image') !== kind)) throw new InterventionError('This destination contains mixed media types. Choose images, one video, or one PDF before continuing.');
+  if (kind === 'document' && !['linkedin', 'whatsapp', 'telegram'].includes(ctx.id)) throw new InterventionError('This destination does not support PDF document uploads. Nothing was published.');
+  if (ctx.page && ctx.navigationAI?.state().automatic) ctx = { ...ctx, page: recoverablePage(ctx.page, { ai: ctx.navigationAI, platform: ctx.id.startsWith('youtube') ? 'youtube' : ctx.id, signal: ctx.signal, step: ctx.step, reportRecovery: ctx.reportRecovery, canRecover: ctx.canRecoverNavigation }) };
   if (ctx.id === 'whatsapp') return prepareWhatsApp(ctx);
   if (ctx.id === 'telegram') return prepareTelegram(ctx);
   const { page, id, config, step, snapshot } = ctx;
@@ -168,66 +179,22 @@ export async function automate(ctx) {
   await dismissCookies(page);
   await verifyIdentity(page, id, config, true, step);
   if (id.startsWith('youtube')) {
-    // Account switching can navigate away. Return to the configured channel and
-    // verify its public ID independently of the signed-in account menu.
     if (!page.url().includes(`/channel/${config.platforms[id].channelId}/posts`)) await navigate(page, url, step);
     await readYouTubeChannel(page, config.platforms[id]);
   }
   await snapshot('account-verified');
-  if (id === 'manychat') return prepareManychat(ctx);
-  if(kind==='video'){
-    if(id==='instagram')return prepareInstagramReel(ctx);
-    if(id==='linkedin')return prepareLinkedInVideo(ctx);
-    if(id==='x')return prepareXVideo(ctx);
-    if(id.startsWith('youtube'))return prepareYouTubeUpload(ctx);
+  if (kind === 'video') {
+    if (id === 'linkedin') return prepareLinkedInVideo(ctx);
+    if (id === 'x') return prepareXVideo(ctx);
+    if (id.startsWith('youtube')) return prepareYouTubeUpload(ctx);
     throw new InterventionError('This destination does not support video uploads. Nothing was published.');
   }
-  if(kind==='document'&&id==='linkedin')return prepareLinkedInDocument(ctx);
-  if (id === 'instagram') return instagram(ctx);
+  if (kind === 'document' && id === 'linkedin') return prepareLinkedInDocument(ctx);
   if (id === 'linkedin') return linkedin(ctx);
   if (id === 'x') return x(ctx);
   return youtube(ctx);
 }
 
-async function instagram(ctx) {
-  const { page, files, caption, step, snapshot } = ctx;
-  let baseline;
-  if (ctx.mode === 'LIVE' && ctx.captureInstagramPost) {
-    await step('Reading existing Instagram post IDs for the ManyChat connection…');
-    baseline = await instagramBaseline(page.context(), ctx.config.platforms.instagram.handle);
-    await page.bringToFront();
-  }
-  await step('Opening the Instagram composer…');
-  await clickAny([page.getByRole('link', { name: /^create$/i }), page.getByRole('button', { name: /^create$/i }), page.locator('svg[aria-label="New post"]').locator('..')]);
-  const entry = await firstVisible([page.getByRole('button', { name: 'Select from computer', exact: true }), page.getByRole('menuitem', { name: /^post$/i }), page.getByText('Post', { exact: true })]);
-  if (await entry.textContent() !== 'Select from computer') await entry.click();
-  await uploadImages(page, files, step, { trigger: page.getByRole('button', { name: 'Select from computer', exact: true }) });
-  await page.getByRole('button', { name: /^next$/i }).waitFor({ state: 'visible', timeout: 60000 });
-  await snapshot('images-uploaded');
-  for (let i = 0; i < 2; i++) await clickAny([page.getByRole('button', { name: /^next$/i }), page.getByRole('link', { name: /^next$/i })]);
-  await step('Adding the caption…');
-  const composer = page.getByRole('dialog').filter({ visible: true }).last();
-  const editor = await firstVisible([composer.getByRole('textbox', { name: /(?:write|add) a caption/i }), composer.locator('[contenteditable="true"][role="textbox"]'), composer.locator('textarea[aria-label*="caption"]')]);
-  await pasteCaption(page, editor, caption);
-  await verifyCaption(editor, caption);
-  const share = composer.getByRole('button', { name: /^share$/i });
-  await preparedButton(page, share);
-  const result = await finishPost({ ...ctx,
-    preflight: () => verifyCaption(editor, caption),
-    publish: () => share.click(),
-    verify: () => page.getByText(/your post has been shared/i).waitFor({ timeout: 30000 })
-  });
-  let publication;
-  if (result === 'posted' && baseline) {
-    await step('Finding the published Instagram post for ManyChat…');
-    publication = await instagramPublication(page.context(), ctx.config.platforms.instagram.handle, baseline, caption);
-  }
-  await page.close().catch(() => {});
-  return publication ? { status: result, publication } : result;
-}
-
-// A text-only draft must not reuse a restored attachment from the platform's composer.
-// Use attachment preview selectors rather than all composer images.
 async function verifyTextOnlyComposer(composer, previews, name) {
   const hasPreview = await previews.evaluateAll(elements => elements.some(element => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden'));
   const hasFiles = await composer.locator('input[type="file"]').evaluateAll(inputs => inputs.some(input => input.files?.length));
@@ -245,7 +212,6 @@ async function linkedin(ctx) {
   if (createMenu) await page.getByRole('dialog', { name: 'Create', exact: true }).getByRole('link', { name: /^start a post/i }).click();
   const dialog = page.getByRole('dialog', { name: 'Create post modal', exact: true });
   await dialog.waitFor({ state: 'visible', timeout: 30000 });
-  // Require an exact company identity inside the composer before any content is inserted.
   await dialog.getByText(config.platforms.linkedin.companyName, { exact: true }).first().waitFor({ state: 'visible' });
   if (files.length) {
     const addMedia = dialog.getByRole('button', { name: /add media|add a photo|add photos|add an image/i });
@@ -264,14 +230,15 @@ async function linkedin(ctx) {
   await verifyCaption(editor, caption);
   const post = dialog.getByRole('button', { name: 'Post', exact: true });
   await preparedButton(page, post);
-  const result = await finishPost({ ...ctx,
+  const result = await finishPost({
+    ...ctx,
     preflight: async () => {
       await verifyCaption(editor, caption);
       if (!files.length) await verifyTextOnlyComposer(dialog, dialog.locator('img[alt="Image preview"],img[alt^="Preview of "],img[src^="data:image"],img[src^="blob:"]'), 'LinkedIn');
       baseline = [...new Set([...baseline, ...await publicationBaseline(page, 'linkedin', expected)])];
     },
     publish: () => post.click(),
-    verify: async () => { publication = await confirmPublication({ page, id: 'linkedin', expected, caption, baseline, imageCount: files.length, signal:ctx.signal }); }
+    verify: async () => { publication = await confirmPublication({ page, id: 'linkedin', expected, caption, baseline, imageCount: files.length, signal: ctx.signal }); }
   });
   await page.close().catch(() => {});
   return publication ? { status: result, publication } : result;
@@ -285,7 +252,7 @@ async function x(ctx) {
   const dialog = page.getByRole('dialog').filter({ has: page.getByTestId('tweetTextarea_0') }).last();
   await dialog.waitFor({ state: 'visible', timeout: 60000 });
   if (files.length) {
-    if(files.length>1)imageOrder=await uploadOrderedImages(page,files,step,{input:dialog.locator('input[type="file"][accept*="image"]'),images:dialog.getByTestId('attachments').locator('img'),label:'X',signal:ctx.signal});
+    if (files.length > 1) imageOrder = await uploadOrderedImages(page, files, step, { input: dialog.locator('input[type="file"][accept*="image"]'), images: dialog.getByTestId('attachments').locator('img'), label: 'X', signal: ctx.signal });
     else await uploadImages(page, files, step, { input: dialog.locator('input[type="file"][accept*="image"]') });
     await waitForImages(page, dialog.getByTestId('attachments').locator('img'), files.length);
     await snapshot('images-uploaded');
@@ -296,10 +263,11 @@ async function x(ctx) {
   await verifyCaption(editor, caption);
   const post = dialog.getByTestId('tweetButton');
   let submission;
-  const result = await finishPost({ ...ctx,
+  const result = await finishPost({
+    ...ctx,
     preflight: async () => {
       await verifyCaption(editor, caption);
-      if(imageOrder)await verifyOrderedImages(page,dialog.getByTestId('attachments').locator('img'),imageOrder.sources,imageOrder.evidence,{label:'X'});
+      if (imageOrder) await verifyOrderedImages(page, dialog.getByTestId('attachments').locator('img'), imageOrder.sources, imageOrder.evidence, { label: 'X' });
       else if (files.length) await waitForImages(page, dialog.getByTestId('attachments').locator('img'), files.length);
       else await verifyTextOnlyComposer(dialog, dialog.getByTestId('attachments'), 'X');
       submission = await prepareXSubmit(page, dialog, post);
@@ -324,7 +292,7 @@ async function youtube(ctx) {
   if (files.length) {
     await composer.getByRole('button', { name: 'Add an image', exact: true }).click();
     const media = composer.locator('ytd-backstage-multi-image-select-renderer');
-    if(files.length>1)imageOrder=await uploadOrderedImages(page,files,step,{input:media.locator('input[type="file"][multiple]'),appendInput:media.locator('#add-image-button-container input[type="file"]'),images:media.locator('ytd-backstage-multi-image-thumbnail-renderer img'),label:'YouTube',signal:ctx.signal});
+    if (files.length > 1) imageOrder = await uploadOrderedImages(page, files, step, { input: media.locator('input[type="file"][multiple]'), appendInput: media.locator('#add-image-button-container input[type="file"]'), images: media.locator('ytd-backstage-multi-image-thumbnail-renderer img'), label: 'YouTube', signal: ctx.signal });
     else await uploadImages(page, files, step, { input: media.locator('input[type="file"][multiple]') });
     await waitForImages(page, media.locator('img'), files.length);
     await snapshot('images-uploaded', composer);
@@ -335,10 +303,11 @@ async function youtube(ctx) {
   await verifyCaption(editor, caption);
   const post = composer.getByRole('button', { name: 'Post', exact: true });
   await preparedButton(page, post);
-  const result = await finishPost({ ...ctx,
+  const result = await finishPost({
+    ...ctx,
     preflight: async () => {
       await verifyCaption(editor, caption);
-      if(imageOrder)await verifyOrderedImages(page,composer.locator('ytd-backstage-multi-image-thumbnail-renderer img'),imageOrder.sources,imageOrder.evidence,{label:'YouTube'});
+      if (imageOrder) await verifyOrderedImages(page, composer.locator('ytd-backstage-multi-image-thumbnail-renderer img'), imageOrder.sources, imageOrder.evidence, { label: 'YouTube' });
       if (!files.length) await verifyTextOnlyComposer(composer, composer.locator('ytd-backstage-multi-image-select-renderer img,ytd-backstage-image-renderer,ytd-post-multi-image-renderer'), 'YouTube');
       baseline = [...new Set([...baseline, ...await publicationBaseline(page, ctx.id, expected)])];
     },

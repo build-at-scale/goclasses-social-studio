@@ -3,7 +3,6 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import { firstVisible, clickAny, waitUntilReady, pasteCaption, verifyCaption, preparedButton, finishPost, InterventionError, assertNoChallenge, wait } from './utils.js';
 import { prepareXSubmit } from './x-submit.js';
-import { instagramBaseline, instagramPublication } from './instagram-reference.js';
 import { publicationBaseline, publicationRecords, publicationUrl } from './publication.js';
 
 export const selectedMediaKind = ctx => ctx.media?.[0]?.kind || 'image';
@@ -85,56 +84,6 @@ async function verifySelectedFile(scope, ctx) {
   if (names.length && (names.length !== 1 || names[0] !== reviewedFilename(ctx))) throw new InterventionError('The upload input no longer matches the reviewed file. Nothing was published.');
 }
 
-export async function prepareInstagramReel(ctx) {
-  const media = singleAttachment(ctx, 'video'), { page, caption, step, snapshot } = ctx;
-  let baseline, publication;
-  if (ctx.mode === 'LIVE' && ctx.captureInstagramPost) baseline = await instagramBaseline(page.context(), ctx.config.platforms.instagram.handle);
-  await step('Opening the Instagram Reel composer…');
-  await clickAny([page.getByRole('link', { name: /^create$/i }), page.getByRole('button', { name: /^create$/i }), page.locator('svg[aria-label="New post"]').locator('..')]);
-  const select = page.getByRole('button', { name: 'Select from computer', exact: true });
-  if (!await select.isVisible()) await (await firstVisible([page.getByRole('menuitem', { name: /^post$|^reel$/i }), page.getByText('Post', { exact: true })])).click();
-  const upload = page.getByRole('dialog').filter({ has: select }).last();
-  await upload.waitFor({ state: 'visible', timeout: 30000 });
-  await assertEmptyMediaEditor(upload, 'Instagram');
-  await uploadSingleAttachment(page, upload, ctx, 'video', [select]);
-  await snapshot('video-uploaded');
-  // Instagram can insert a Reels explanation before its crop/edit screens.
-  const info = page.getByRole('dialog').filter({ hasText: /video posts are now shared as reels|your video will be shared as a reel/i }).last();
-  if (await info.isVisible()) {
-    const okay = info.getByRole('button', { name: /^(?:ok|got it)$/i });
-    if (await okay.count() !== 1) throw new InterventionError('Review Instagram’s Reel notice in the worker before continuing. Nothing was published.');
-    await okay.click();
-  }
-  let composer, editor;
-  for (let stage = 0; stage < 4; stage++) {
-    composer = page.getByRole('dialog').filter({ visible: true }).last();
-    editor = composer.locator('[contenteditable="true"][role="textbox"],textarea[aria-label*="caption" i]');
-    if (await editor.count() === 1 && await editor.isVisible()) break;
-    await videoPreview(composer, media);
-    const next = await firstVisible([composer.getByRole('button', { name: /^next$/i }), composer.getByRole('link', { name: /^next$/i })], 15000);
-    await next.click();
-    editor = null;
-  }
-  if (!editor) throw new InterventionError('Instagram did not reach the Reel caption screen. Continue to that screen in the worker; nothing was published.');
-  const proof = await videoPreview(composer, media);
-  await pasteCaption(page, editor, caption);
-  await verifyCaption(editor, caption);
-  const share = composer.getByRole('button', { name: /^share$/i });
-  await preparedButton(page, share);
-  await ctx.recordPreparation?.({ kind: 'video', format: 'reel', durationSeconds: media.durationSeconds });
-  const result = await finishPost({ ...ctx,
-    preflight: async () => { await verifyCaption(editor, caption); await verifySelectedFile(composer, ctx); await verifyVideoPreview(composer, media, proof); },
-    publish: () => share.click(),
-    verify: () => waitUntilReady(page, async () => {
-      const notices = page.getByText(/your (?:post|reel) has been shared/i);
-      for (let i = 0; i < await notices.count(); i++) if (await notices.nth(i).isVisible()) return true;
-      return null;
-    }, { timeout: 60000, message: 'Instagram has not confirmed the Reel publication. Verify its outcome before retrying.' })
-  });
-  if (result === 'posted' && baseline) publication = await instagramPublication(page.context(), ctx.config.platforms.instagram.handle, baseline, caption);
-  await page.close().catch(() => {});
-  return publication ? { status: result, publication } : result;
-}
 
 export async function openLinkedInComposer(ctx) {
   const { page, config, step } = ctx;

@@ -15,9 +15,14 @@ export function browserCandidates(platform = process.platform, env = process.env
   const chrome = platform === 'win32' ? [env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA].filter(Boolean).map(root => path.join(root, 'Google', 'Chrome', 'Application', 'chrome.exe'))
     : platform === 'darwin' ? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', path.join(home, 'Applications/Google Chrome.app/Contents/MacOS/Google Chrome')]
     : ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable'];
+  const brave = platform === 'darwin' ? ['/Applications/Brave Browser.app/Contents/MacOS/Brave Browser', path.join(home, 'Applications/Brave Browser.app/Contents/MacOS/Brave Browser')] : [];
   const edge = platform === 'win32' ? [env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA].filter(Boolean).map(root => path.join(root, 'Microsoft', 'Edge', 'Application', 'msedge.exe'))
     : platform === 'darwin' ? ['/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'] : ['/usr/bin/microsoft-edge'];
-  return [...chrome.map(executable => ({ executable, key: 'chrome', label: 'Google Chrome' })), ...edge.map(executable => ({ executable, key: 'msedge', label: 'Microsoft Edge' }))];
+  return [
+    ...chrome.map(executable => ({ executable, key: 'chrome', label: 'Google Chrome' })),
+    ...brave.map(executable => ({ executable, key: 'brave', label: 'Brave Browser' })),
+    ...edge.map(executable => ({ executable, key: 'msedge', label: 'Microsoft Edge' }))
+  ];
 }
 export async function resolveBrowser({ installedOnly = false } = {}) {
   if (process.env.BROWSER_EXECUTABLE) {
@@ -59,7 +64,7 @@ export async function closeManualProcess(child, { platform = process.platform, r
       await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '$p=Get-Process -Id '+child.pid+' -ErrorAction SilentlyContinue; $until=(Get-Date).AddSeconds(3); while($p -and $p.MainWindowHandle -eq 0 -and (Get-Date) -lt $until){Start-Sleep -Milliseconds 200; $p.Refresh()}; if($p -and $p.MainWindowHandle -ne 0){[void]$p.CloseMainWindow()}'], { windowsHide: true, timeout: 5000 });
     } else child.kill('SIGTERM');
     if (child.exitCode !== null) return;
-    if (!await exited) throw new Error('Close all windows in the separate sign-in browser, then try Finish sign-in again. Your saved session is kept.');
+    if (!await exited) throw new Error(platform === 'darwin' ? 'Quit the separate sign-in browser window (press Cmd+Q in that browser), then click Finish sign-in again. Your saved session is kept.' : 'Close all windows in the separate sign-in browser, then try Finish sign-in again. Your saved session is kept.');
   } finally { clearTimeout(timer); child.off('exit', onExit); }
 }
 
@@ -90,10 +95,11 @@ export class BrowserManager extends EventEmitter {
     const port = await freePort();
     // Start the installed browser directly, using its normal security defaults.
     // The debugging endpoint is loopback-only and never served through the web app.
+    const windowArgs = process.platform === 'darwin' ? ['--window-size=1440,900', '--window-position=40,40'] : ['--start-maximized'];
     const child = spawn(browser.executable, [
       `--user-data-dir=${profile}`, '--remote-debugging-address=127.0.0.1', `--remote-debugging-port=${port}`,
-      '--disable-background-mode',
-      '--no-first-run', '--no-default-browser-check', '--start-maximized', 'about:blank'
+      '--disable-background-mode', '--disable-session-crashed-bubble',
+      '--no-first-run', '--no-default-browser-check', ...windowArgs, 'about:blank'
     ], { stdio: 'ignore', windowsHide: false });
     this.child = child;
     let launchError;
@@ -163,7 +169,8 @@ export class BrowserManager extends EventEmitter {
     const profile = path.join(this.dataDir, 'browser-profiles', browser.key);
     await fs.mkdir(profile, { recursive: true });
     // No automation connection or debugging switches during manual authentication.
-    const child = spawn(browser.executable, [`--user-data-dir=${profile}`, '--disable-background-mode', '--no-first-run', '--no-default-browser-check', '--new-window', url], { stdio: 'ignore', windowsHide: false });
+    const windowArgs = process.platform === 'darwin' ? ['--window-size=1440,900', '--window-position=40,40'] : [];
+    const child = spawn(browser.executable, [`--user-data-dir=${profile}`, '--disable-background-mode', '--no-first-run', '--no-default-browser-check', ...windowArgs, '--new-window', url], { stdio: 'ignore', windowsHide: false });
     this.manualProcess = child;
     child.once('exit', () => { if (this.manualProcess === child) { this.manualProcess = null; this.emit('manual-login-change'); } });
     await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', error => { this.manualProcess = null; this.emit('manual-login-change'); reject(error); }); });
