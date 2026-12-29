@@ -197,11 +197,19 @@ export async function prepareTelegram(ctx) {
   try {
     if (files.length) {
       const attachBtn = pane(page).locator('.chat-input-main').getByRole('button', { name: /^Attach$/i }).first();
-      await attachBtn.click();
-      const menu = page.locator('.btn-menu.active');
-      await menu.waitFor({ state: 'visible', timeout: 10000 });
-      const trigger = menu.getByRole('menuitem', { name: mediaKind === 'document' ? /^Document$/i : /^Photo or Video$/i }).first();
-      await trigger.waitFor({ state: 'visible', timeout: 10000 });
+      const triggerName = mediaKind === 'document' ? /^Document$/i : /^Photo or Video$/i;
+      const trigger = page.locator('.btn-menu, [role="menu"]').getByRole('menuitem', { name: triggerName }).filter({ visible: true }).first();
+      // Telegram Web K opens the Attach menu on hover; clicking while open toggles it closed.
+      await attachBtn.hover();
+      await wait(350);
+      if (!await trigger.isVisible().catch(() => false)) {
+        await attachBtn.click();
+        await wait(350);
+      }
+      if (!await trigger.isVisible().catch(() => false)) {
+        await attachBtn.hover();
+        await trigger.waitFor({ state: 'visible', timeout: 10000 });
+      }
       await step(attachment ? (mediaKind === 'document' ? 'Uploading the PDF to the verified Telegram channel...' : 'Uploading the video to the verified Telegram channel...') : 'Uploading images…');
       const uploadKey = '__mrinalTelegramUpload_' + randomUUID().replaceAll('-', '');
       await page.evaluate(key => {
