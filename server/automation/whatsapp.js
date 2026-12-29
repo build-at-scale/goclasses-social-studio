@@ -160,13 +160,23 @@ async function uploadChannelPhoto(page, file, source) {
   try { await input.setInputFiles([file], { timeout: 60000 }); return source ? await pinChannelFileInput(page,input,source) : undefined; } finally { await input.dispose(); }
 }
 async function discardOwnPreview(page,ctx,ownership) {
-  if (!await collectWhatsAppDiscardControl(page)) await whatsappMediaPreview(page).getByRole('button', { name: 'Close', exact: true }).click();
+  if (!await collectWhatsAppDiscardControl(page)) {
+    const closeBtn = whatsappMediaPreview(page).getByRole('button', { name: /^Close$/i }).first();
+    if (await closeBtn.isVisible().catch(() => false)) await closeBtn.click();
+    else await page.keyboard.press('Escape');
+  }
   try {
-    const discard = page.getByRole('dialog').filter({ hasText: 'Discard selection?' });
-    await discard.waitFor({ state: 'visible', timeout: 10000 });
-    await discard.getByRole('button', { name: 'Discard', exact: true }).click();
-    await photoEditor(page).waitFor({ state: 'hidden', timeout: 10000 });
+    const discardBtn = page.getByRole('dialog').getByRole('button', { name: /^Discard$/i }).last();
+    const outcome = await Promise.race([
+      photoEditor(page).waitFor({ state: 'hidden', timeout: 10000 }).then(() => 'closed'),
+      discardBtn.waitFor({ state: 'visible', timeout: 10000 }).then(() => 'dialog')
+    ]);
+    if (outcome === 'dialog') {
+      await discardBtn.click();
+      await photoEditor(page).waitFor({ state: 'hidden', timeout: 10000 });
+    }
   } catch (error) {
+    if (!await visible(photoEditor(page))) return;
     const recovered=await recoverWhatsAppOwnedDraft({...ctx,ownership,verifyContext:ctx.verifyOwnedContext,problem:'WhatsApp could not close its TEST media selection because the Discard confirmation matched multiple dialogs.'});
     if(!recovered.completed)throw error;
   }

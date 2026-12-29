@@ -196,14 +196,56 @@ export async function prepareTelegram(ctx) {
   const verifyAttachment=async()=>{if(!files.length)return;if(mediaKind==='document')await verifyTelegramDocument(page,photo(page),source,documentProof);else if(mediaKind==='video'){await verifyChannelFileInput(page,inputProof);await verifyChannelVideo(photo(page),source,evidence);}else await verifyTelegramPhotos(photo(page),sources,evidence);};
   try {
     if (files.length) {
-      await pane(page).locator('.chat-input-main').getByRole('button', { name: 'Attach', exact: true }).click();
-      const trigger=page.locator('.btn-menu.active').getByRole('menuitem', { name: mediaKind==='document'?'Document':'Photo or Video', exact: true });
-      if(attachment){
-        await step(mediaKind==='document'?'Uploading the PDF to the verified Telegram channel...':'Uploading the video to the verified Telegram channel...');
-        const [chooser]=await Promise.all([page.waitForEvent('filechooser',{timeout:30000}),trigger.click()]);
-        await chooser.setFiles([channelFilePayload(source)],{timeout:120000});
-        inputProof=await pinChannelFileInput(page,chooser.element(),source);
-      }else await uploadImages(page, files, step, {trigger});
+      const attachBtn = pane(page).locator('.chat-input-main').getByRole('button', { name: /^Attach$/i }).first();
+      await attachBtn.click();
+      const menu = page.locator('.btn-menu.active');
+      await menu.waitFor({ state: 'visible', timeout: 10000 });
+      const trigger = menu.getByRole('menuitem', { name: mediaKind === 'document' ? /^Document$/i : /^Photo or Video$/i }).first();
+      await trigger.waitFor({ state: 'visible', timeout: 10000 });
+      await step(attachment ? (mediaKind === 'document' ? 'Uploading the PDF to the verified Telegram channel...' : 'Uploading the video to the verified Telegram channel...') : 'Uploading images…');
+      const uploadKey = '__mrinalTelegramUpload_' + randomUUID().replaceAll('-', '');
+      await page.evaluate(key => {
+        const original = HTMLInputElement.prototype.click;
+        const state = { original, inputs: [] };
+        state.capture = function (...args) {
+          if (this.type === 'file') { state.inputs.push(this); return; }
+          return original.apply(this, args);
+        };
+        HTMLInputElement.prototype.click = state.capture;
+        window[key] = state;
+      }, uploadKey);
+      let capturedInput = null;
+      try {
+        await trigger.click();
+        const waitEnd = Date.now() + 8000;
+        while (Date.now() < waitEnd) {
+          const count = await page.evaluate(key => window[key]?.inputs?.length || 0, uploadKey);
+          if (count > 0) break;
+          await wait(100);
+        }
+        const handle = await page.evaluateHandle(key => window[key]?.inputs?.at(-1) || null, uploadKey);
+        capturedInput = handle.asElement();
+      } finally {
+        await page.evaluate(key => {
+          const state = window[key];
+          if (!state) return;
+          if (HTMLInputElement.prototype.click === state.capture) HTMLInputElement.prototype.click = state.original;
+          delete window[key];
+        }, uploadKey).catch(() => {});
+      }
+      if (capturedInput) {
+        try {
+          const payload = attachment ? [channelFilePayload(source)] : files;
+          await capturedInput.setInputFiles(payload, { timeout: 120000 });
+          if (attachment) inputProof = await pinChannelFileInput(page, capturedInput, source);
+        } finally { await capturedInput.dispose(); }
+      } else if (attachment) {
+        const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 30000 }), trigger.click()]);
+        await chooser.setFiles([channelFilePayload(source)], { timeout: 120000 });
+        inputProof = await pinChannelFileInput(page, chooser.element(), source);
+      } else {
+        await uploadImages(page, files, step, { trigger });
+      }
       await photo(page).waitFor({ state: 'visible', timeout: 60000 });
       preview = photo(page).locator('[role="dialog"]'); editor = preview.locator('[data-chat-input-editor="tiptap"][contenteditable="true"]');
       if(mediaKind==='document')documentProof=await pinTelegramDocument(photo(page),source,inputProof);else if(mediaKind==='video')evidence=await verifyChannelVideo(photo(page),source);else evidence=await verifyTelegramPhotos(photo(page), sources);
