@@ -261,32 +261,52 @@ async function linkedin(ctx) {
   return publication ? { status: result, publication } : result;
 }
 
+async function locateXComposer(page) {
+  const editorSelector = '[data-testid="tweetTextarea_0"], [role="textbox"][contenteditable="true"], [contenteditable="true"], textarea';
+  const dialog = await firstVisible([
+    page.getByRole('dialog').filter({ has: page.getByTestId('tweetTextarea_0') }).last(),
+    page.locator('[role="dialog"], [aria-modal="true"]').filter({ has: page.locator(editorSelector) }).last()
+  ], 60000);
+  const editor = await firstVisible([
+    dialog.getByTestId('tweetTextarea_0'),
+    dialog.getByRole('textbox'),
+    dialog.locator('[contenteditable="true"]'),
+    dialog.locator('textarea')
+  ], 30000);
+  const post = await firstVisible([
+    dialog.getByTestId('tweetButton'),
+    dialog.getByRole('button', { name: /^Post$/i })
+  ], 30000);
+  const attachments = dialog.locator('[data-testid="attachments"] img, img[src^="blob:"], img[src^="data:image"], img[src*="pbs.twimg.com/media"]');
+  const fileInput = (await dialog.locator('input[type="file"][accept*="image"]').count())
+    ? dialog.locator('input[type="file"][accept*="image"]').first()
+    : dialog.locator('input[type="file"]').first();
+  return { dialog, editor, post, attachments, fileInput };
+}
+
 async function x(ctx) {
   const { page, files, caption, step, snapshot } = ctx;
   let imageOrder;
   await navigate(page, 'https://x.com/compose/post', step);
   await assertNoChallenge(page);
-  const dialog = page.getByRole('dialog').filter({ has: page.getByTestId('tweetTextarea_0') }).last();
-  await dialog.waitFor({ state: 'visible', timeout: 60000 });
+  const { dialog, editor, post, attachments, fileInput } = await locateXComposer(page);
   if (files.length) {
-    if (files.length > 1) imageOrder = await uploadOrderedImages(page, files, step, { input: dialog.locator('input[type="file"][accept*="image"]'), images: dialog.getByTestId('attachments').locator('img'), label: 'X', signal: ctx.signal });
-    else await uploadImages(page, files, step, { input: dialog.locator('input[type="file"][accept*="image"]') });
-    await waitForImages(page, dialog.getByTestId('attachments').locator('img'), files.length);
+    if (files.length > 1) imageOrder = await uploadOrderedImages(page, files, step, { input: fileInput, images: attachments, label: 'X', signal: ctx.signal });
+    else await uploadImages(page, files, step, { input: fileInput });
+    await waitForImages(page, attachments, files.length);
     await snapshot('images-uploaded');
   }
   await step('Adding the caption…');
-  const editor = dialog.getByTestId('tweetTextarea_0');
   await pasteCaption(page, editor, caption);
   await verifyCaption(editor, caption);
-  const post = dialog.getByTestId('tweetButton');
   let submission;
   const result = await finishPost({
     ...ctx,
     preflight: async () => {
       await verifyCaption(editor, caption);
-      if (imageOrder) await verifyOrderedImages(page, dialog.getByTestId('attachments').locator('img'), imageOrder.sources, imageOrder.evidence, { label: 'X' });
-      else if (files.length) await waitForImages(page, dialog.getByTestId('attachments').locator('img'), files.length);
-      else await verifyTextOnlyComposer(dialog, dialog.getByTestId('attachments'), 'X');
+      if (imageOrder) await verifyOrderedImages(page, attachments, imageOrder.sources, imageOrder.evidence, { label: 'X' });
+      else if (files.length) await waitForImages(page, attachments, files.length);
+      else await verifyTextOnlyComposer(dialog, attachments, 'X');
       submission = await prepareXSubmit(page, dialog, post);
     },
     publish: () => submission.publish(),

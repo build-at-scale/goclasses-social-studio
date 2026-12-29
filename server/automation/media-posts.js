@@ -172,13 +172,17 @@ export async function prepareXVideo(ctx) {
   // The parent account-verification path already navigates to X; a dedicated
   // composer avoids confusing a timeline reply with the reviewed post.
   await page.goto('https://x.com/compose/post', { waitUntil: 'domcontentloaded' }); await assertNoChallenge(page);
-  const dialog = page.getByRole('dialog').filter({ has: page.getByTestId('tweetTextarea_0') }).last();
-  await dialog.waitFor({ state: 'visible', timeout: 60000 }); await assertEmptyMediaEditor(dialog, 'X');
+  const dialog = await firstVisible([
+    page.getByRole('dialog').filter({ has: page.getByTestId('tweetTextarea_0') }).last(),
+    page.locator('[role="dialog"], [aria-modal="true"]').filter({ has: page.locator('[data-testid="tweetTextarea_0"], [role="textbox"][contenteditable="true"], [contenteditable="true"], textarea') }).last()
+  ], 60000);
+  await assertEmptyMediaEditor(dialog, 'X');
   await uploadSingleAttachment(page, dialog, ctx, 'video');
   const proof = await videoPreview(dialog, media);
   await ctx.snapshot('video-uploaded');
-  const editor = dialog.getByTestId('tweetTextarea_0'); await pasteCaption(page, editor, caption); await verifyCaption(editor, caption);
-  const post = dialog.getByTestId('tweetButton'); let submission;
+  const editor = await firstVisible([dialog.getByTestId('tweetTextarea_0'), dialog.getByRole('textbox'), dialog.locator('[contenteditable="true"]'), dialog.locator('textarea')], 30000);
+  await pasteCaption(page, editor, caption); await verifyCaption(editor, caption);
+  const post = await firstVisible([dialog.getByTestId('tweetButton'), dialog.getByRole('button', { name: /^Post$/i })], 30000); let submission;
   await ctx.recordPreparation?.({ kind: 'video', durationSeconds: media.durationSeconds });
   const result = await finishPost({ ...ctx,
     preflight: async () => { await verifyCaption(editor, caption); await verifySelectedFile(dialog, ctx); await verifyVideoPreview(dialog, media, proof); submission = await prepareXSubmit(page, dialog, post); },
