@@ -76,7 +76,14 @@ export async function createApp({ browser = new BrowserManager(), dataDir = DATA
   await storageManager.init();
   const studioState = () => ({ ...queue.state(), healthCheck: healthCheckState });
   await queue.init();
-  storageManager.runAutoPrune({ media, runs: queue.runs, browserIdle: true }).then(async pruned => { if (pruned && pruned.remainingMedia.length !== media.length) { media = pruned.remainingMedia; const snap = structuredClone(media); mediaWrite = mediaWrite.then(() => atomicWrite(path.join(dataDir, 'media.json'), snap)); await mediaWrite; } }).catch(() => {});
+  storageManager.runAutoPrune({ media, runs: queue.runs, browserIdle: true }).then(async pruned => {
+    if (pruned && pruned.remainingMedia.length !== media.length) {
+      media = pruned.remainingMedia;
+      const snap = structuredClone(media);
+      mediaWrite = mediaWrite.then(() => atomicWrite(path.join(dataDir, 'media.json'), snap));
+      await mediaWrite;
+    }
+  }).catch(() => {});
   queue.updateState = updateBridge.state;
   updateBridge.on('change', state => { queue.updateState = state; queue.maintenance = ['installing', 'restarting'].includes(state.phase); queue.emit('change', queue.state()); });
   app.use('/api', (req, res, next) => queue.recoveryTaskActive && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !['/navigation-ai/test/stop', '/recovery-help', '/recovery-help/cancel'].includes(req.path) ? res.status(409).json({ error: 'Wait for the recovery test to finish, or stop recovery first.' }) : next());
@@ -289,8 +296,14 @@ export async function createApp({ browser = new BrowserManager(), dataDir = DATA
     await atomicWrite(path.join(dataDir, 'config.json'), valid);
     config = valid; queue.settings = config;
   });
-  app.get('/api/storage', async (req, res) => { const keep = typeof req.query.keep === 'string' && req.query.keep ? req.query.keep.split(',').filter(Boolean) : []; res.json(await storageManager.inspect({ media, runs: queue.runs, keepMediaIds: keep })); });
-  app.put('/api/storage/settings', async (req, res) => { res.json({ ok: true, settings: await storageManager.updateSettings(req.body || {}) }); });
+  app.get('/api/storage', async (req, res) => {
+    const keep = typeof req.query.keep === 'string' && req.query.keep ? req.query.keep.split(',').filter(Boolean) : [];
+    res.json(await storageManager.inspect({ media, runs: queue.runs, keepMediaIds: keep }));
+  });
+  app.put('/api/storage/settings', async (req, res) => {
+    const settings = await storageManager.updateSettings(req.body || {});
+    res.json({ ok: true, settings });
+  });
   app.post('/api/storage/clean', async (req, res) => {
     const scope = String(req.body?.scope || 'all');
     if (!['all', 'uploads', 'logs', 'incoming', 'browserCache'].includes(scope)) return res.status(400).json({ error: 'Invalid cleanup scope.' });
@@ -298,8 +311,14 @@ export async function createApp({ browser = new BrowserManager(), dataDir = DATA
     if (scope === 'browserCache' && busy) return res.status(409).json({ error: 'Close active runs or login checks before clearing browser cache.' });
     const keepMediaIds = Array.isArray(req.body?.keepMediaIds) ? req.body.keepMediaIds : [];
     const result = await storageManager.clean({ scope, media, runs: queue.runs, keepMediaIds, browserIdle: !busy });
-    if (result.remainingMedia.length !== media.length) { media = result.remainingMedia; const snap = structuredClone(media); mediaWrite = mediaWrite.then(() => atomicWrite(path.join(dataDir, 'media.json'), snap)); await mediaWrite; }
-    res.json({ ok: true, freedBytes: result.freedBytes, removedFiles: result.removedFiles, storage: await storageManager.inspect({ media, runs: queue.runs, keepMediaIds }) });
+    if (result.remainingMedia.length !== media.length) {
+      media = result.remainingMedia;
+      const snap = structuredClone(media);
+      mediaWrite = mediaWrite.then(() => atomicWrite(path.join(dataDir, 'media.json'), snap));
+      await mediaWrite;
+    }
+    const report = await storageManager.inspect({ media, runs: queue.runs, keepMediaIds });
+    res.json({ ok: true, freedBytes: result.freedBytes, removedFiles: result.removedFiles, storage: report });
   });
   app.get('/api/health-check', async (req, res) => { res.json({ healthCheck: healthCheckState, selectors: await selectorRegistry.snapshot() }); });
   app.post('/api/health-check', async (req, res) => {

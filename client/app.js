@@ -84,16 +84,65 @@ async function openStorageDialog() {
   const keep = (draft.mediaIds || []).join(',');
   const renderStorage = async (existing = null) => {
     const data = existing || await api('/api/storage' + (keep ? '?keep=' + encodeURIComponent(keep) : ''));
-    const c = data.categories || {}, total = Math.max(1, data.totalBytes || 0), pct = b => Math.max(b > 0 ? 2 : 0, Math.round((b / total) * 100)), st = data.settings || {};
-    const body = `<div class="hc-summary"><span class="hc-pill">Total data: ${bytes(data.totalBytes || 0)}</span><span class="hc-pill ok">Reclaimable: ${bytes(data.reclaimableBytes || 0)}</span>${st.lastCleanedAt ? '<span class="hc-pill">Last cleaned: ' + escape(new Date(st.lastCleanedAt).toLocaleDateString()) + '</span>' : ''}</div><div class="storage-bar" aria-hidden="true"><span class="storage-seg uploads" style="width:${pct(c.uploads?.bytes||0)}%"></span><span class="storage-seg logs" style="width:${pct(c.logs?.bytes||0)}%"></span><span class="storage-seg cache" style="width:${pct(c.browserCache?.bytes||0)}%"></span><span class="storage-seg sessions" style="width:${pct(c.browserSessions?.bytes||0)}%"></span></div><div class="storage-grid"><div><span class="storage-dot" style="background:#517DFF"></span><strong>Uploaded media</strong> <span class="muted">(${c.uploads?.files||0} files · ${bytes(c.uploads?.reclaimableBytes||0)} reclaimable)</span></div><div class="row"><span class="tabular">${bytes(c.uploads?.bytes||0)}</span><button type="button" class="button small subtle" data-clean-scope="uploads">Clean old</button></div></div><div class="storage-grid"><div><span class="storage-dot" style="background:#F4C47D"></span><strong>Screenshots &amp; logs</strong> <span class="muted">(${c.logs?.files||0} files · keeps last 10 runs)</span></div><div class="row"><span class="tabular">${bytes(c.logs?.bytes||0)}</span><button type="button" class="button small subtle" data-clean-scope="logs">Clean</button></div></div><div class="storage-grid"><div><span class="storage-dot" style="background:#FF9B9B"></span><strong>Chromium cache</strong> <span class="muted">(safe — keeps all logins &amp; cookies)</span></div><div class="row"><span class="tabular">${bytes(c.browserCache?.bytes||0)}</span><button type="button" class="button small subtle" data-clean-scope="browserCache" ${workerBusy()?'disabled':''}>Clear cache</button></div></div><div class="storage-grid"><div><span class="storage-dot" style="background:#8BD7B3"></span><strong>Saved browser logins</strong> <span class="muted">(protected · never auto-deleted)</span></div><div class="tabular">${bytes(c.browserSessions?.bytes||0)}</div></div><div class="storage-controls"><label class="row"><input type="checkbox" id="st-auto" ${st.autoClean!==false?'checked':''}> Auto-prune old files on startup</label><label class="row">Keep uploads <select id="st-days"><option value="7" ${st.uploadRetentionDays===7?'selected':''}>7 days</option><option value="14" ${st.uploadRetentionDays===14?'selected':''}>14 days</option><option value="30" ${st.uploadRetentionDays===30?'selected':''}>30 days</option><option value="0" ${st.uploadRetentionDays===0?'selected':''}>Forever</option></select></label></div><p class="muted tiny" style="margin-top:10px">Tip: Run <code>npm run package:clean</code> in Terminal to export a &lt;1.5 MB clean ZIP (excludes <code>node_modules</code> &amp; <code>data</code>).</p>`;
+    const c = data.categories || {};
+    const total = Math.max(1, data.totalBytes || 0);
+    const pct = b => Math.max(b > 0 ? 2 : 0, Math.round((b / total) * 100));
+    const st = data.settings || {};
+    const body = `
+      <div class="hc-summary">
+        <span class="hc-pill">Total data: ${bytes(data.totalBytes || 0)}</span>
+        <span class="hc-pill ok">Reclaimable: ${bytes(data.reclaimableBytes || 0)}</span>
+        ${st.lastCleanedAt ? '<span class="hc-pill">Last cleaned: ' + escape(new Date(st.lastCleanedAt).toLocaleDateString()) + '</span>' : ''}
+      </div>
+      <div class="storage-bar" aria-hidden="true">
+        <span class="storage-seg uploads" style="width:${pct(c.uploads?.bytes||0)}%"></span>
+        <span class="storage-seg logs" style="width:${pct(c.logs?.bytes||0)}%"></span>
+        <span class="storage-seg cache" style="width:${pct(c.browserCache?.bytes||0)}%"></span>
+        <span class="storage-seg sessions" style="width:${pct(c.browserSessions?.bytes||0)}%"></span>
+      </div>
+      <div class="storage-grid">
+        <div><span class="storage-dot" style="background:#517DFF"></span><strong>Uploaded media</strong> <span class="muted">(${c.uploads?.files||0} files · ${bytes(c.uploads?.reclaimableBytes||0)} reclaimable)</span></div>
+        <div class="row"><span class="tabular">${bytes(c.uploads?.bytes||0)}</span><button type="button" class="button small subtle" data-clean-scope="uploads">Clean old</button></div>
+      </div>
+      <div class="storage-grid">
+        <div><span class="storage-dot" style="background:#F4C47D"></span><strong>Screenshots &amp; logs</strong> <span class="muted">(${c.logs?.files||0} files · keeps last 10 runs)</span></div>
+        <div class="row"><span class="tabular">${bytes(c.logs?.bytes||0)}</span><button type="button" class="button small subtle" data-clean-scope="logs">Clean</button></div>
+      </div>
+      <div class="storage-grid">
+        <div><span class="storage-dot" style="background:#FF9B9B"></span><strong>Chromium cache</strong> <span class="muted">(safe — keeps all logins &amp; cookies)</span></div>
+        <div class="row"><span class="tabular">${bytes(c.browserCache?.bytes||0)}</span><button type="button" class="button small subtle" data-clean-scope="browserCache" ${workerBusy()?'disabled':''}>Clear cache</button></div>
+      </div>
+      <div class="storage-grid">
+        <div><span class="storage-dot" style="background:#8BD7B3"></span><strong>Saved browser logins</strong> <span class="muted">(protected · never auto-deleted)</span></div>
+        <div class="tabular">${bytes(c.browserSessions?.bytes||0)}</div>
+      </div>
+      <div class="storage-controls">
+        <label class="row"><input type="checkbox" id="st-auto" ${st.autoClean!==false?'checked':''}> Auto-prune old files on startup</label>
+        <label class="row">Keep uploads <select id="st-days"><option value="7" ${st.uploadRetentionDays===7?'selected':''}>7 days</option><option value="14" ${st.uploadRetentionDays===14?'selected':''}>14 days</option><option value="30" ${st.uploadRetentionDays===30?'selected':''}>30 days</option><option value="0" ${st.uploadRetentionDays===0?'selected':''}>Forever</option></select></label>
+      </div>
+      <p class="muted tiny" style="margin-top:10px">Tip: Run <code>npm run package:clean</code> in Terminal to export a &lt;1.5 MB clean ZIP (excludes <code>node_modules</code> &amp; <code>data</code>).</p>
+    `;
     showDialog('Storage & Space Manager', body, '<button class="button" data-dialog-close>Close</button><button class="button primary" id="st-clean-all">Free all safe space</button>');
-    modal.querySelector('#st-clean-all')?.addEventListener('click', async () => { const res = await api('/api/storage/clean', { method: 'POST', body: { scope: 'all', keepMediaIds: draft.mediaIds || [] } }); toast('Freed ' + bytes(res.freedBytes) + ' (' + res.removedFiles + ' items removed).'); await renderStorage(res.storage); });
-    modal.querySelectorAll('[data-clean-scope]').forEach(btn => btn.addEventListener('click', async () => { const res = await api('/api/storage/clean', { method: 'POST', body: { scope: btn.dataset.cleanScope, keepMediaIds: draft.mediaIds || [] } }); toast('Freed ' + bytes(res.freedBytes) + '.'); await renderStorage(res.storage); }));
-    const saveSt = async () => { await api('/api/storage/settings', { method: 'PUT', body: { autoClean: modal.querySelector('#st-auto').checked, uploadRetentionDays: Number(modal.querySelector('#st-days').value) } }); toast('Storage retention policy saved.'); };
-    modal.querySelector('#st-auto')?.addEventListener('change', saveSt); modal.querySelector('#st-days')?.addEventListener('change', saveSt);
+    modal.querySelector('#st-clean-all')?.addEventListener('click', async () => {
+      const res = await api('/api/storage/clean', { method: 'POST', body: { scope: 'all', keepMediaIds: draft.mediaIds || [] } });
+      toast('Freed ' + bytes(res.freedBytes) + ' (' + res.removedFiles + ' items removed).');
+      await renderStorage(res.storage);
+    });
+    modal.querySelectorAll('[data-clean-scope]').forEach(btn => btn.addEventListener('click', async () => {
+      const res = await api('/api/storage/clean', { method: 'POST', body: { scope: btn.dataset.cleanScope, keepMediaIds: draft.mediaIds || [] } });
+      toast('Freed ' + bytes(res.freedBytes) + '.');
+      await renderStorage(res.storage);
+    }));
+    const saveSt = async () => {
+      await api('/api/storage/settings', { method: 'PUT', body: { autoClean: modal.querySelector('#st-auto').checked, uploadRetentionDays: Number(modal.querySelector('#st-days').value) } });
+      toast('Storage retention policy saved.');
+    };
+    modal.querySelector('#st-auto')?.addEventListener('change', saveSt);
+    modal.querySelector('#st-days')?.addEventListener('change', saveSt);
   };
   await renderStorage();
 }
+
 function openCommandPalette() {
   const actions = [
     { label: 'Compose new post', hint: '⌘1', run: () => navigate('compose') },
@@ -106,13 +155,16 @@ function openCommandPalette() {
     { label: 'Toggle Light / Dark theme', hint: '', run: () => { theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('mrinal.social-studio.theme', theme); applyTheme(); toast('Switched to ' + theme + ' theme.'); } }
   ];
   const draw = (q = '') => {
-    const filtered = actions.filter(a => a.label.toLowerCase().includes(q.toLowerCase())), list = modal.querySelector('#cmd-results');
+    const filtered = actions.filter(a => a.label.toLowerCase().includes(q.toLowerCase()));
+    const list = modal.querySelector('#cmd-results');
     if (!list) return;
     list.innerHTML = filtered.map((a, i) => '<button type="button" class="cmd-item" data-cmd-idx="' + i + '"><span>' + escape(a.label) + '</span>' + (a.hint ? '<span class="keyhint">' + escape(a.hint) + '</span>' : '') + '</button>').join('') || '<p class="muted">No matching commands.</p>';
     list.querySelectorAll('[data-cmd-idx]').forEach(el => el.addEventListener('click', () => { const fn = filtered[Number(el.dataset.cmdIdx)]?.run; modal.close(); fn?.(); }));
   };
   showDialog('Quick Actions', '<label class="search"><input id="cmd-input" placeholder="Type a command…" autofocus></label><div id="cmd-results" class="cmd-list"></div>', '<button class="button" data-dialog-close>Close</button>');
-  draw(''); const inp = modal.querySelector('#cmd-input'); inp?.focus();
+  draw('');
+  const inp = modal.querySelector('#cmd-input');
+  inp?.focus();
   inp?.addEventListener('input', e => draw(e.target.value));
   inp?.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); modal.querySelector('#cmd-results .cmd-item')?.click(); } });
 }
@@ -748,18 +800,18 @@ document.addEventListener('click', async e => {
       if (!targets.length) { toast('No other selected channels to update.'); return; }
       localStorage.setItem('mrinal.social-studio.previous-draft', JSON.stringify(draft));
       for (const id of targets) draft.captions[id] = text;
-      saveDraft(); render(); toast('Applied caption to ' + targets.length + ' other channel' + (targets.length === 1 ? '' : 's') + '.'); return;
+      saveDraft(); shell(); toast('Applied caption to ' + targets.length + ' other channel' + (targets.length === 1 ? '' : 's') + '.'); return;
     }
     if(button.dataset.insertSnippet !== undefined){
       const sn = loadSnippets()[Number(button.dataset.insertSnippet)], id = button.dataset.targetPlatform;
-      if (sn && id) { draft.captions[id] = (draft.captions[id] || '') + sn.text; saveDraft(); render(); const ta = document.getElementById('caption-' + id); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } toast('Inserted "' + sn.label + '".'); } return;
+      if (sn && id) { draft.captions[id] = (draft.captions[id] || '') + sn.text; saveDraft(); shell(); const ta = document.getElementById('caption-' + id); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } toast('Inserted "' + sn.label + '".'); } return;
     }
     if(button.hasAttribute('data-manage-snippets')){
       const renderSn = () => {
         const rows = loadSnippets().map((sn, idx) => '<div class="hc-row"><div class="hc-row-head"><strong>' + escape(sn.label) + '</strong><button type="button" class="button small subtle" data-del-snippet="' + idx + '">Remove</button></div><div class="muted">' + escape(sn.text.trim().slice(0, 90)) + '</div></div>').join('');
         showDialog('Quick Caption Snippets', rows + '<label class="field" style="margin-top:12px"><span>Label</span><input id="sn-label" placeholder="e.g. GATE DA 2027"></label><label class="field"><span>Text to append</span><textarea id="sn-text" rows="3" placeholder="Hashtags or CTA link…"></textarea></label>', '<button class="button" data-dialog-close>Done</button><button class="button primary" id="sn-add">Add snippet</button>');
-        modal.querySelector('#sn-add')?.addEventListener('click', () => { const label = modal.querySelector('#sn-label').value.trim(), text = modal.querySelector('#sn-text').value; if (!label || !text.trim()) return toast('Enter both a label and snippet text.', true); saveSnippets([...loadSnippets(), { label: label.slice(0, 28), text: text.startsWith('\n') ? text : '\n\n' + text.trim() }]); render(); renderSn(); toast('Snippet saved.'); });
-        modal.querySelectorAll('[data-del-snippet]').forEach(el => el.addEventListener('click', () => { const next = loadSnippets().filter((_, i) => i !== Number(el.dataset.delSnippet)); saveSnippets(next.length ? next : DEFAULT_SNIPPETS); render(); renderSn(); }));
+        modal.querySelector('#sn-add')?.addEventListener('click', () => { const label = modal.querySelector('#sn-label').value.trim(), text = modal.querySelector('#sn-text').value; if (!label || !text.trim()) return toast('Enter both a label and snippet text.', true); saveSnippets([...loadSnippets(), { label: label.slice(0, 28), text: text.startsWith('\n') ? text : '\n\n' + text.trim() }]); shell(); renderSn(); toast('Snippet saved.'); });
+        modal.querySelectorAll('[data-del-snippet]').forEach(el => el.addEventListener('click', () => { const next = loadSnippets().filter((_, i) => i !== Number(el.dataset.delSnippet)); saveSnippets(next.length ? next : DEFAULT_SNIPPETS); shell(); renderSn(); }));
       };
       renderSn(); return;
     }
