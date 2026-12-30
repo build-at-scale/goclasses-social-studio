@@ -1,8 +1,8 @@
 {
   "name": "goc-social-studio",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "GO Classes Social Studio (macOS Edition by Sonu) — created by Mrinal",
+  "description": "GO Classes Social Studio v2.0 (macOS Edition by Sonu) — originally created by Mrinal",
   "author": "Mrinal",
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
@@ -14,12 +14,13 @@
     "dev": "node --watch --env-file-if-exists=.env server/index.js",
     "setup": "playwright install chromium",
     "icons:build": "node scripts/build-icons.mjs",
-    "check": "node --check server/index.js && node --check server/queue.js && node --check server/config.js && node --check server/automation/platforms.js && node --check client/app.js && node --check client/workspace-design.js && node --check client/native-preview.js && node --check client/platform-previews.js && node --check studio.mjs && node --check scripts/studio-runner.mjs && node --check scripts/updates.mjs",
+    "check": "node --check server/index.js && node --check server/queue.js && node --check server/config.js && node --check server/selector-registry.js && node --check server/storage-manager.js && node --check server/automation/platforms.js && node --check server/automation/ui-health-check.js && node --check client/app.js && node --check client/workspace-design.js && node --check client/native-preview.js && node --check client/platform-previews.js && node --check studio.mjs && node --check scripts/studio-runner.mjs && node --check scripts/updates.mjs",
     "test:browser": "node tests/browser-smoke.js",
     "test:accounts": "node tests/accounts-smoke.js",
     "test:x-submit": "node tests/x-submit-smoke.js",
     "test:whatsapp": "node tests/whatsapp-smoke.js",
-    "test:telegram": "node tests/telegram-smoke.js"
+    "test:telegram": "node tests/telegram-smoke.js",
+    "package:clean": "zip -r ../goclasses-social-studio-v2-clean.zip . -x \"node_modules/*\" \"data/*\" \".git/*\" \".env\" \"*.DS_Store\" \".studio/*\""
   },
   "dependencies": {
     "@awesome.me/webawesome": "^3.14.0",
