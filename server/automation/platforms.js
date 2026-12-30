@@ -1,3 +1,4 @@
+import { getSharedSelectorRegistry } from '../selector-registry.js';
 // Copyright (c) 2026 Mrinal. All rights reserved.
 import { navigate, firstVisible, clickAny, dismissCookies, assertNoChallenge, pasteCaption, verifyCaption, waitForImages, preparedButton, uploadImages, finishPost, InterventionError, AccountMismatchError, ReadinessError, NetworkError, waitUntilReady } from './utils.js';
 import { setupErrors } from '../config.js';
@@ -262,18 +263,25 @@ async function linkedin(ctx) {
 }
 
 async function locateXComposer(page) {
+  const registry = getSharedSelectorRegistry();
   const editorSelector = '[data-testid="tweetTextarea_0"], [role="textbox"][contenteditable="true"], [contenteditable="true"], textarea';
+  const customComposer = await registry.getSlotLocators(page, 'x', 'composer');
   const dialog = await firstVisible([
+    ...customComposer.map(loc => loc.last()),
     page.getByRole('dialog').filter({ has: page.getByTestId('tweetTextarea_0') }).last(),
     page.locator('[role="dialog"], [aria-modal="true"]').filter({ has: page.locator(editorSelector) }).last()
   ], 60000);
+  const customCaption = await registry.getSlotLocators(dialog, 'x', 'caption');
   const editor = await firstVisible([
+    ...customCaption,
     dialog.getByTestId('tweetTextarea_0'),
     dialog.getByRole('textbox'),
     dialog.locator('[contenteditable="true"]'),
     dialog.locator('textarea')
   ], 30000);
+  const customPost = await registry.getSlotLocators(dialog, 'x', 'postButton');
   const post = await firstVisible([
+    ...customPost,
     dialog.getByTestId('tweetButton'),
     dialog.getByRole('button', { name: /^Post$/i })
   ], 30000);

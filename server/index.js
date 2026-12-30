@@ -27,6 +27,8 @@ import { mediaFor, selectionErrors, metadataNeedsReview, metadataConsentValid } 
 import { captionReviewAccepted } from '../shared/caption-review.js';
 import { destinationReadiness } from '../shared/readiness.js';
 import { UpdateBridge } from './updates.js';
+import { runUiHealthCheck } from './automation/ui-health-check.js';
+import { getSharedSelectorRegistry } from './selector-registry.js';
 
 export async function createApp({ browser = new BrowserManager(), dataDir = DATA, securityOptions, queueOptions = {}, navigationAI, recoveryPracticeRunner = runRecoveryPractice, updateBridge = new UpdateBridge() } = {}) {
   await fs.mkdir(path.join(dataDir, 'uploads'), { recursive: true });
@@ -66,7 +68,10 @@ export async function createApp({ browser = new BrowserManager(), dataDir = DATA
     build: selection => buildManualRecoveryContext({ ...selection, runs: queue.runs, login: queue.login, recovery: queue.recoveryLog.state() }),
     onChange: value => { queue.recoveryAdvice = value; queue.emit('change', queue.state()); }
   });
-  const studioState = () => queue.state();
+  let healthCheckState = { running: false, startedAt: null, finishedAt: null, summary: null, items: {} };
+  let healthCheckController = null;
+  const selectorRegistry = getSharedSelectorRegistry(dataDir);
+  const studioState = () => ({ ...queue.state(), healthCheck: healthCheckState });
   await queue.init();
   queue.updateState = updateBridge.state;
   updateBridge.on('change', state => { queue.updateState = state; queue.maintenance = ['installing', 'restarting'].includes(state.phase); queue.emit('change', queue.state()); });
@@ -280,6 +285,20 @@ export async function createApp({ browser = new BrowserManager(), dataDir = DATA
     await atomicWrite(path.join(dataDir, 'config.json'), valid);
     config = valid; queue.settings = config;
   });
+  app.get('/api/health-check', async (req, res) => { res.json({ healthCheck: healthCheckState, selectors: await selectorRegistry.snapshot() }); });
+  app.post('/api/health-check', async (req, res) => {
+    if (queue.active || queue.login.running || queue.processing || queue.recoveryTaskActive || browser.manualProcess || healthCheckState.running) return res.status(409).json({ error: 'Finish the current run, login check, or health check first.' });
+    const reqSel = req.body?.selected;
+    const selected = Array.isArray(reqSel) && reqSel.length ? reqSel.filter(id => PLATFORMS.some(p => p.id === id)) : PLATFORMS.map(p => p.id);
+    if (!selected.length) return res.status(400).json({ error: 'Select valid platforms to check.' });
+    healthCheckController = new AbortController();
+    healthCheckState = { running: true, startedAt: new Date().toISOString(), finishedAt: null, summary: { total: selected.length, ok: 0, healed: 0, warning: 0, error: 0 }, items: {} };
+    queue.emit('change', studioState());
+    runUiHealthCheck({ browser, config, selected, dataDir, ai: navigationAI, signal: healthCheckController.signal, onUpdate: n => { healthCheckState = n; queue.emit('change', studioState()); } }).catch(err => { healthCheckState = { ...healthCheckState, running: false, finishedAt: new Date().toISOString(), error: err.message }; queue.emit('change', studioState()); }).finally(() => { healthCheckController = null; queue.emit('change', studioState()); });
+    res.status(202).json({ ok: true });
+  });
+  app.post('/api/health-check/stop', (req, res) => { if (!healthCheckController) return res.status(409).json({ error: 'No UI health check is running.' }); healthCheckController.abort(Error('Stopped by operator.')); res.json({ ok: true }); });
+  app.delete('/api/selectors/:platform', async (req, res) => { const ok = await selectorRegistry.resetPlatform(req.params.platform); res.json({ ok, selectors: await selectorRegistry.snapshot() }); });
   app.post('/api/logins', (req, res) => {
     const selected = req.body.selected;
     if (!Array.isArray(selected) || !selected.length || selected.length > PLATFORMS.length || new Set(selected).size !== selected.length || selected.some(id => !PLATFORMS.some(p => p.id === id))) return res.status(400).json({ error: 'Select valid destinations to check.' });
