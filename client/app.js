@@ -68,6 +68,33 @@ draft.selected=draft.selected.filter(id=>draft.captions[id]?.trim());
 let theme = 'dark';
 try { theme = localStorage.getItem('mrinal.social-studio.theme') || 'dark'; } catch { /* Use system appearance. */ }
 const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+const SNIPPETS_KEY = 'goc.social-studio.snippets.v1';
+const DEFAULT_SNIPPETS = [
+  { label: 'GATE CS 2027', text: '\n\n#GATECS2027 #GOClasses #GATE2027' },
+  { label: 'AIMT CTA', text: '\n\nRegister for free AIMT: https://www.goclasses.in' },
+  { label: 'Join Telegram', text: '\n\nJoin GO Classes Telegram for daily updates & PDFs.' }
+];
+function loadSnippets() {
+  try { const raw = JSON.parse(localStorage.getItem(SNIPPETS_KEY) || 'null'); if (Array.isArray(raw) && raw.length) return raw.filter(x => x && typeof x.label === 'string' && typeof x.text === 'string').slice(0, 10); } catch {}
+  return DEFAULT_SNIPPETS;
+}
+function saveSnippets(list) { localStorage.setItem(SNIPPETS_KEY, JSON.stringify(list.slice(0, 10))); }
+let healthDialogOpen = false;
+async function openHealthCheckDialog(existingData = null) {
+  healthDialogOpen = true;
+  const data = existingData || await api('/api/health-check');
+  const hc = data.healthCheck || state.healthCheck || {};
+  const sel = data.selectors?.platforms || {};
+  const items = Object.values(hc.items || {});
+  const statusPill = st => { const m = { ok: ['ok', 'OK'], healed: ['healed', 'Auto-Healed'], warning: ['warn', 'Warning'], checking: ['healed', 'Checking…'], queued: ['', 'Queued'], error: ['error', 'Error'] }; const [c, t] = m[st] || ['', st || 'Idle']; return '<span class="hc-pill ' + c + '">' + escape(t) + '</span>'; };
+  const summary = hc.summary ? '<div class="hc-summary"><span class="hc-pill">Total ' + hc.summary.total + '</span><span class="hc-pill ok">OK ' + hc.summary.ok + '</span><span class="hc-pill healed">Healed ' + hc.summary.healed + '</span><span class="hc-pill warn">Warn ' + hc.summary.warning + '</span><span class="hc-pill error">Error ' + hc.summary.error + '</span></div>' : '';
+  const rows = items.length ? items.map(item => { const checks = Object.entries(item.checks || {}).map(([slot, c]) => '<span class="hc-pill ' + escape(c.status) + '">' + escape(slot) + ': ' + escape(c.status) + (c.source === 'generalized' ? ' ★' : '') + '</span>').join(''); return '<div class="hc-row"><div class="hc-row-head"><strong>' + escape(item.name) + '</strong>' + statusPill(item.status) + '</div><div class="muted">' + escape(item.message || '') + '</div><div class="hc-badges">' + checks + '</div>' + (sel[item.id] ? '<div><button class="button small subtle" type="button" data-reset-selectors="' + escape(item.id) + '">Reset overrides</button></div>' : '') + '</div>'; }).join('') : '<p class="muted">Inspects all 6 platforms in read-only mode (login, composer, file input, caption, post button) and hot-reloads healed selectors into the live server without restarting. Nothing is ever posted.</p>';
+  showDialog('UI Health Check (Read-Only Canary)', summary + rows, '<button class="button" data-dialog-close>Close</button>' + (hc.running ? '<button class="button danger" id="hc-stop">Stop</button>' : '<button class="button primary" id="hc-start">Start canary check</button>'));
+  modal.addEventListener('close', () => { healthDialogOpen = false; }, { once: true });
+  modal.querySelector('#hc-stop')?.addEventListener('click', async () => { await api('/api/health-check/stop', { method: 'POST' }); await openHealthCheckDialog(); });
+  modal.querySelector('#hc-start')?.addEventListener('click', async () => { await api('/api/health-check', { method: 'POST', body: {} }); toast('UI Health Check started (read-only).'); await openHealthCheckDialog(); });
+  modal.querySelectorAll('[data-reset-selectors]').forEach(el => el.addEventListener('click', async () => { await api('/api/selectors/' + el.dataset.resetSelectors, { method: 'DELETE' }); toast('Overrides reset for ' + el.dataset.resetSelectors); await openHealthCheckDialog(); }));
+}
 function applyTheme() { document.documentElement.dataset.theme = theme === 'system' ? systemTheme.matches ? 'dark' : 'light' : theme; document.documentElement.classList.toggle('wa-dark', document.documentElement.dataset.theme === 'dark'); document.documentElement.classList.toggle('wa-light', document.documentElement.dataset.theme === 'light'); document.querySelector('meta[name="theme-color"]').content = document.documentElement.dataset.theme === 'dark' ? '#101318' : '#f7f8fa'; }
 applyTheme(); systemTheme.addEventListener('change', applyTheme);
 let state = { config: null, media: [], runs: [], login: { running: false, items: {} }, protected: false };
@@ -116,7 +143,7 @@ const activeRun = () => state.runs.find(r => ['running', 'pausing', 'paused', 's
 const workerBusy = () => state.workerBusy || Boolean(activeRun()) || state.login.running;
 function updateWorkerControls() {
   const busy = workerBusy();
-  document.querySelectorAll('[data-ig-method],[data-native-device],[data-ig-field],[data-song-source],[data-song-field],[data-ig-music],[data-story-align],[data-story-size],[data-story-reset],[data-story-suggestion],[data-story-preset],[data-only-destination],[data-skip-destination]').forEach(el => { el.disabled = busy || el.hasAttribute('data-layout-unavailable'); });
+  document.querySelectorAll('[data-only-destination],[data-skip-destination],[data-sync-caption]').forEach(el => { el.disabled = busy; });
 }
 function manualLoginNotice() {
   const pending=state.manualLogin;if(!pending)return '';
@@ -160,7 +187,7 @@ function designContext(){
  return {design,view,draft,captionTab,mode,connected,update:state.update,protected:state.protected,platforms:PLATFORMS,config:state.config,verified:verifiedDestinations().length,busy:workerBusy(),sending,uploading,cleaning:cleaningMedia,reviewValid,reviewDraft,activeRun:activeRun(),
   expanded:id=>disclosureExpansion.get(id)||false,manualLogin:manualLoginNotice,recoveryShortcut,
   destination:platform,account:accountLabel,ready:readiness,runnable:runnableIds,media:platformMedia,composerMedia,mediaFacts,mediaThumb:m=>mediaVisual(m,{compact:true,className:'media-thumb'}),mediaEditor:destinationMediaEditor,assetRow,undoMedia:lastMediaOrder,
-  captionReviewBanner:()=>captionReviewBanner(reviewDraft||draft),captionLength,captionLimit,editor:captionEditor,preview:designPreview,blockedReview:designReviewIssues};
+  captionReviewBanner:()=>captionReviewBanner(reviewDraft||draft),captionLength,captionLimit,snippets:loadSnippets,editor:captionEditor,preview:designPreview,blockedReview:designReviewIssues};
 }
 function designPreview(id,editable=false,device=design.device){
  const p=platform(id)||platform('linkedin');
@@ -674,21 +701,28 @@ document.addEventListener('click', async e => {
     if(button.dataset.designReview){design.reviewId=button.dataset.designReview;design.mobilePreview=true;shell();return;}
     if(button.dataset.designInclude){const id=button.dataset.designInclude;if(!draft.captions[id]?.trim()){captionDialog(id);return;}const next=structuredClone(draft);setDestinationSelected(next,id,true);await changeSelectedActions(next);return;}
     if(button.hasAttribute('data-design-slide')){const target=button.closest('[data-design-preview]'),id=target.dataset.designPreview,length=platformMedia(id).length;if(length)platformPreviewIndex['design'+id]=((platformPreviewIndex['design'+id]||0)+Number(button.dataset.designSlide)+length)%length;refreshDesignPreview();return;}
-    if(button.dataset.action==='health-check'){
-      try {
-        const renderReport = (data) => {
-          const hc = data.healthCheck || {}, sel = data.selectors?.platforms || {}, items = Object.values(hc.items || {});
-          const rows = items.length ? items.map(item => { const badge = item.status==='ok'?'OK':item.status==='healed'?'Auto-Healed':item.status==='warning'?'Warning':item.status==='checking'?'Checking…':item.status==='queued'?'Queued':'Error'; const checks = Object.entries(item.checks||{}).map(([slot, c]) => `<span class="badge">${escape(slot)}: ${escape(c.status)}${c.source==='generalized'?' (healed)':''}</span>`).join(' '); return `<div class="health-row"><strong>${escape(item.name)}</strong> · <span>${badge}</span><div class="muted">${escape(item.message||'')}</div><div>${checks}</div>${sel[item.id]?`<button class="button small" type="button" data-reset-selectors="${escape(item.id)}">Reset overrides</button>`:''}</div>`; }).join('') : '<p class="muted">No health check run yet. Click Start canary check to inspect all 6 platforms read-only without posting anything.</p>';
-          const summary = hc.summary ? `<p class="muted">Total: ${hc.summary.total} · OK: ${hc.summary.ok} · Healed: ${hc.summary.healed} · Warning: ${hc.summary.warning} · Error: ${hc.summary.error}</p>` : '';
-          showDialog('UI Health Check (Read-Only Canary)', summary + rows, `<button class="button" data-dialog-close>Close</button><button class="button" id="hc-refresh">Refresh</button>${hc.running?'<button class="button" id="hc-stop">Stop</button>':'<button class="button primary" id="hc-start">Start canary check</button>'}`);
-          document.querySelector('#hc-refresh')?.addEventListener('click', async () => renderReport(await api('/api/health-check')));
-          document.querySelector('#hc-stop')?.addEventListener('click', async () => { await api('/api/health-check/stop', { method: 'POST' }); renderReport(await api('/api/health-check')); });
-          document.querySelector('#hc-start')?.addEventListener('click', async () => { await api('/api/health-check', { method: 'POST', body: {} }); toast('UI Health Check started (read-only).'); renderReport(await api('/api/health-check')); });
-          document.querySelectorAll('[data-reset-selectors]').forEach(el => el.addEventListener('click', async () => { await api('/api/selectors/' + el.dataset.resetSelectors, { method: 'DELETE' }); toast('Overrides reset for ' + el.dataset.resetSelectors); renderReport(await api('/api/health-check')); }));
-        };
-        renderReport(await api('/api/health-check'));
-      } catch (err) { toast(err.message || 'Could not open UI Health Check.'); }
-      return;
+    if(button.dataset.action==='health-check'){ try { await openHealthCheckDialog(); } catch (err) { toast(err.message || 'Could not open UI Health Check.', true); } return; }
+    if(button.dataset.syncCaption){
+      const srcId = button.dataset.syncCaption, text = draft.captions[srcId] || '';
+      if (!text.trim()) { toast('Write a caption first before applying to all channels.', true); return; }
+      const targets = draft.selected.filter(id => id !== srcId);
+      if (!targets.length) { toast('No other selected channels to update.'); return; }
+      localStorage.setItem('mrinal.social-studio.previous-draft', JSON.stringify(draft));
+      for (const id of targets) draft.captions[id] = text;
+      saveDraft(); render(); toast('Applied caption to ' + targets.length + ' other channel' + (targets.length === 1 ? '' : 's') + '.'); return;
+    }
+    if(button.dataset.insertSnippet !== undefined){
+      const sn = loadSnippets()[Number(button.dataset.insertSnippet)], id = button.dataset.targetPlatform;
+      if (sn && id) { draft.captions[id] = (draft.captions[id] || '') + sn.text; saveDraft(); render(); const ta = document.getElementById('caption-' + id); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } toast('Inserted "' + sn.label + '".'); } return;
+    }
+    if(button.hasAttribute('data-manage-snippets')){
+      const renderSn = () => {
+        const rows = loadSnippets().map((sn, idx) => '<div class="hc-row"><div class="hc-row-head"><strong>' + escape(sn.label) + '</strong><button type="button" class="button small subtle" data-del-snippet="' + idx + '">Remove</button></div><div class="muted">' + escape(sn.text.trim().slice(0, 90)) + '</div></div>').join('');
+        showDialog('Quick Caption Snippets', rows + '<label class="field" style="margin-top:12px"><span>Label</span><input id="sn-label" placeholder="e.g. GATE DA 2027"></label><label class="field"><span>Text to append</span><textarea id="sn-text" rows="3" placeholder="Hashtags or CTA link…"></textarea></label>', '<button class="button" data-dialog-close>Done</button><button class="button primary" id="sn-add">Add snippet</button>');
+        modal.querySelector('#sn-add')?.addEventListener('click', () => { const label = modal.querySelector('#sn-label').value.trim(), text = modal.querySelector('#sn-text').value; if (!label || !text.trim()) return toast('Enter both a label and snippet text.', true); saveSnippets([...loadSnippets(), { label: label.slice(0, 28), text: text.startsWith('\n') ? text : '\n\n' + text.trim() }]); render(); renderSn(); toast('Snippet saved.'); });
+        modal.querySelectorAll('[data-del-snippet]').forEach(el => el.addEventListener('click', () => { const next = loadSnippets().filter((_, i) => i !== Number(el.dataset.delSnippet)); saveSnippets(next.length ? next : DEFAULT_SNIPPETS); render(); renderSn(); }));
+      };
+      renderSn(); return;
     }
     if(button.dataset.action==='go-connections'){design.utility='';navigate('settings');return;}
     if(button.hasAttribute('data-ask-gemini')){await openRecoveryHelp(button.dataset.geminiRun?{scope:'item',runId:button.dataset.geminiRun,itemId:button.dataset.geminiItem}:undefined);return;}
@@ -834,7 +868,7 @@ document.addEventListener('click', async e => {
     if (button.dataset.action === 'run') { if (mode === 'LIVE') reviewCaptionFacts(()=>metadataPrompt(()=>confirmLive(startRun,'Publish selected',reviewDraft.selected)),reviewDraft); else await startRun(); }
     if (button.dataset.action === 'logins') await checkLogins();
     if (button.dataset.action === 'logout') { await api('/api/logout', { method: 'POST', body: {} }); showLogin(); }
-    if (button.dataset.action === 'download-log') download('social-studio-report.json', JSON.stringify({ application: 'GO Classes Social Studio', createdBy: 'Mrinal', exportedAt: new Date().toISOString(), runs: state.runs }, null, 2), 'application/json');
+    if (button.dataset.action === 'download-log') download('social-studio-report.json', JSON.stringify({ application: 'GO Classes Social Studio', createdBy: 'Mrinal', macosEditionBy: 'Sonu', exportedAt: new Date().toISOString(), runs: state.runs }, null, 2), 'application/json');
   } catch (error) { toast(error.message, true); }
 });
 document.addEventListener('input', e => {
@@ -844,7 +878,7 @@ document.addEventListener('input', e => {
   draft.captions[id] = e.target.value;
   if(!e.target.value.trim())setDestinationSelected(draft,id,false);
   const p = platform(id), limit = captionLimit(p, platformMedia(id).length); const length = captionLength(p, e.target.value); const el = document.querySelector(`#count-${id}`);
-  el.textContent = `${length.toLocaleString()} / ${limit.toLocaleString()}${id === 'x' ? ' *' : ''}`; el.classList.toggle('error-text', length > limit);
+  el.textContent = `${length.toLocaleString()} / ${limit.toLocaleString()}${id === 'x' ? ' *' : ''}`; el.classList.toggle('error-text', length > limit); const bar = document.getElementById(`bar-${id}`); if (bar) { const pct = Math.min(100, Math.round((length / Math.max(1, limit)) * 100)); bar.style.width = `${pct}%`; bar.className = length > limit ? 'over' : pct >= 85 ? 'near' : ''; }
   const saved = document.querySelector('#draft-status'); if (saved) saved.textContent = 'Saving…'; saveDraft(); renderReadiness();refreshDesignPreview();
 });
 document.addEventListener('keydown', e => {
@@ -853,6 +887,8 @@ document.addEventListener('keydown', e => {
    if(target>=0&&target<ids.length){[ids[index],ids[target]]=[ids[target],ids[index]];if(scope){draft.mediaByPlatform[scope]=ids;saveDraft();shell();}else changeMediaOrder(ids,'Image order updated.');document.querySelector('[data-drag-media="'+id+'"]')?.focus();}return;
   }
   if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && view === 'compose' && !modal.open) { e.preventDefault(); preview(); }
+  if ((e.metaKey || e.ctrlKey) && !modal.open && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) { const vm = { '1': 'compose', '2': 'preview', '3': 'activity', '4': 'settings' }; if (vm[e.key]) { e.preventDefault(); navigate(vm[e.key]); } }
+  if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'h' && !modal.open) { e.preventDefault(); openHealthCheckDialog().catch(() => {}); }
   if (e.target.matches('.channelbar [data-caption-tab]') && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
     e.preventDefault();const tabs=[...document.querySelectorAll('.channelbar [data-caption-tab]')],index=tabs.indexOf(e.target),next=tabs[e.key==='Home'?0:e.key==='End'?tabs.length-1:(index+(e.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length];captionTab=next.dataset.captionTab;shell();document.querySelector('.channelbar [data-caption-tab="'+captionTab+'"]').focus();
   }
@@ -869,6 +905,7 @@ function renderActivity() {
   main.scrollTop=next?y+next.getBoundingClientRect().top-top:y;
 }
 function applyStatus(data) {
+  if (data.healthCheck) { state.healthCheck = data.healthCheck; if (healthDialogOpen && modal.open) openHealthCheckDialog({ healthCheck: data.healthCheck, selectors: null }).catch(() => {}); }
   const changedConnections = JSON.stringify(state.login.items) !== JSON.stringify(data.login.items);
   const changedBusy=state.workerBusy!==data.workerBusy;
   const changedRuns = JSON.stringify(state.runs) !== JSON.stringify(data.runs);
@@ -927,7 +964,7 @@ async function load() {
 }
 function showLogin() {
   events?.close(); clearInterval(pollTimer);connected = false; mode = 'TEST'; if (modal.open) modal.close();
-  app.innerHTML = `<div class="signin"><div><form class="panel signin-card" id="signin-form"><div class="brand"><div class="brand-mark">G</div><div><div class="brand-title">Social Studio</div><div class="brand-caption">GO CLASSES</div></div></div><h1>A little more connected.</h1><p>Sign in to your company publishing workspace.<br>Your next great post starts here.</p><label class="field"><span>Workspace password</span><input name="password" type="password" autocomplete="current-password" required autofocus></label><div id="signin-error" class="dialog-error" role="alert"></div><button class="button primary" type="submit">Enter workspace ${icon('arrow')}</button></form><div class="signin-credit">Designed &amp; developed by Mrinal · © 2026</div></div></div>`;
+  app.innerHTML = `<div class="signin"><div><form class="panel signin-card" id="signin-form"><div class="brand"><div class="brand-mark">G</div><div><div class="brand-title">Social Studio</div><div class="brand-caption">GO CLASSES</div></div></div><h1>A little more connected.</h1><p>Sign in to your company publishing workspace.<br>Your next great post starts here.</p><label class="field"><span>Workspace password</span><input name="password" type="password" autocomplete="current-password" required autofocus></label><div id="signin-error" class="dialog-error" role="alert"></div><button class="button primary" type="submit">Enter workspace ${icon('arrow')}</button></form><div class="signin-credit">Created by Mrinal · macOS Edition by Sonu · © 2026</div></div></div>`;
   document.querySelector('#signin-form').onsubmit = async e => {
     e.preventDefault(); const button = e.target.querySelector('button'); button.disabled = true;
     try { await api('/api/login', { method: 'POST', body: { password: new FormData(e.target).get('password') } }); await load(); }
@@ -939,7 +976,7 @@ try {
   const session = await api('/api/session');
   if (!session.authenticated) showLogin(); else await load();
 } catch (error) {
-  app.innerHTML = `<div class="signin"><div class="panel signin-card"><h1>The worker is unavailable.</h1><p>${escape(error.message)}<br>Start the server with npm start, then reload this page.</p><button class="button primary" id="reload-app">Try again</button><div class="signin-credit">Created by Mrinal</div></div></div>`;
+  app.innerHTML = `<div class="signin"><div class="panel signin-card"><h1>The worker is unavailable.</h1><p>${escape(error.message)}<br>Start the server with npm start, then reload this page.</p><button class="button primary" id="reload-app">Try again</button><div class="signin-credit">Created by Mrinal · macOS Edition by Sonu</div></div></div>`;
   document.querySelector('#reload-app').onclick = () => location.reload();
 }
 
@@ -947,7 +984,7 @@ try {
 async function updatesDialog(){
   let update=await api('/api/updates');
   const draw=()=>{
-    showDialog('App updates','<p id="update-message" role="status">'+escape(update.message||'Check for the latest version')+'</p>'+(update.notes?'<pre class="update-notes">'+escape(update.notes)+'</pre>':'')+'<small class="text-muted">Created by Mrinal'+(update.revision?' &middot; '+escape(update.revision.slice(0,8)):'')+'</small><p id="update-error" role="alert"></p>',(update.supported?'<button class="button" id="check-app-updates">Check for updates</button>':'')+(update.available?'<button class="button primary" id="apply-app-update" '+(workerBusy()?'disabled':'')+'>Update now</button>':'')+'<button class="button subtle" data-dialog-close>Close</button>');
+    showDialog('App updates','<p id="update-message" role="status">'+escape(update.message||'Check for the latest version')+'</p>'+(update.notes?'<pre class="update-notes">'+escape(update.notes)+'</pre>':'')+'<small class="text-muted">Created by Mrinal · macOS Edition by Sonu'+(update.revision?' &middot; '+escape(update.revision.slice(0,8)):'')+'</small><p id="update-error" role="alert"></p>',(update.supported?'<button class="button" id="check-app-updates">Check for updates</button>':'')+(update.available?'<button class="button primary" id="apply-app-update" '+(workerBusy()?'disabled':'')+'>Update now</button>':'')+'<button class="button subtle" data-dialog-close>Close</button>');
     const check=document.querySelector('#check-app-updates');if(check)check.onclick=async()=>{check.disabled=true;document.querySelector('#update-message').textContent='Checking GitHub...';try{update=await api('/api/updates/check',{method:'POST',body:{}});draw();}catch(e){document.querySelector('#update-error').textContent=e.message;check.disabled=false;}};
     const apply=document.querySelector('#apply-app-update');if(apply)apply.onclick=async()=>{
       try{localStorage.setItem('mrinal.social-studio.draft',JSON.stringify(draft));await api('/api/updates/apply',{method:'POST',body:{}});modal.querySelectorAll('button').forEach(button=>button.disabled=true);document.querySelector('#update-message').textContent='Preparing update. Your drafts and social logins will be kept.';

@@ -349,7 +349,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const port = Number(process.env.PORT || 3000);
   if ((host !== '127.0.0.1' && host !== 'localhost' || process.env.APP_ORIGIN) && (process.env.APP_PASSWORD || '').length < 16) throw new Error('Shared access requires APP_PASSWORD with at least 16 characters. Set it in .env first.');
   const { app, queue, browser, manualRecoveryHelp } = await createApp();
-  const server = app.listen(port, host, () => console.log(`\nGO Classes Social Studio · Created by Mrinal\nhttp://${host}:${port}\nTEST mode is always the default.\n`));
+  const server = app.listen(port, host, () => console.log(`\nGO Classes Social Studio · Created by Mrinal · macOS Edition by Sonu\nhttp://${host}:${port}\nTEST mode is always the default.\n`));
   let closing = false;
   const shutdown = async () => {
     if (closing) return; closing = true;

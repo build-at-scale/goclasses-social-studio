@@ -323,3 +323,44 @@ dialog{font-family:Inter,Devanagari,sans-serif;max-height:calc(100dvh - 32px);ov
 .app .recovery-body .recovery-fields{font-size:11px}
 .app .recovery-body .recovery-checkpoints{margin-top:0}
 @media(max-width:700px){.app .media-dropbar{padding:10px;gap:8px}.app .media-dropbar>.icon{display:none}.app .media-dropbar b{font-size:10px}.app .media-dropbar .button{font-size:10px;padding:0 8px}.app .media-choices.image-picker{grid-template-columns:repeat(auto-fill,minmax(86px,1fr))}.app .media-choices .image-choice>img,.app .media-choices .image-choice>video{height:68px}.app .secondary-image-default{font-size:9px}.app .media-selection-toolbar{gap:6px}.app .recovery-summary{padding:12px}.app .recovery-summary h2{font-size:11px}.app .recovery-summary .badge{font-size:8px}.app .recovery-body{padding:14px}.app .media-workspace .media-options{margin-bottom:15px}}
+
+/* macOS Edition by Sonu — Impeccable Craft Polish */
+::selection{background:rgba(81,125,255,.32);color:var(--ink)}
+input,textarea{caret-color:var(--blue)}
+h1,h2{text-wrap:balance}
+.tabular,.caption-meta span:last-child,.activity-summary .time-cell,.mini-count{font-variant-numeric:tabular-nums}
+.nav-item,.channel-tab,.review-row,.button,.chip-btn{transition:background 180ms cubic-bezier(.16,1,.3,1),border-color 180ms cubic-bezier(.16,1,.3,1),color 180ms cubic-bezier(.16,1,.3,1),opacity 180ms cubic-bezier(.16,1,.3,1)}
+button:hover:not(:disabled){filter:none}
+.review-row.active{background:var(--tint);border-left:0;padding-left:18px;box-shadow:inset 0 0 0 1px rgba(121,160,255,.35)}
+.channel-tab.is-excluded{opacity:.52}
+.channel-dot{width:6px;height:6px;border-radius:50%;flex:0 0 auto;margin-left:2px}
+.channel-dot.ok{background:var(--green)}
+.channel-dot.warn{background:var(--amber)}
+.channel-dot.off{background:var(--soft);opacity:.45}
+.caption-progress{height:3px;width:100%;background:var(--line2);border-radius:99px;overflow:hidden;margin-top:8px}
+.caption-progress>span{display:block;height:100%;background:var(--blue);border-radius:99px;transition:width 160ms cubic-bezier(.16,1,.3,1),background 160ms ease}
+.caption-progress>span.near{background:var(--amber)}
+.caption-progress>span.over{background:var(--red)}
+.caption-quickbar{display:flex;flex-wrap:wrap;gap:6px;margin-top:11px;align-items:center}
+.chip-btn{height:28px;padding:0 10px;border-radius:7px;border:1px solid var(--line);background:var(--input);color:var(--muted);font-size:11px;font-weight:500;display:inline-flex;align-items:center;gap:5px}
+.chip-btn .icon{width:12px;height:12px}
+.chip-btn:hover:not(:disabled){background:var(--raised);color:var(--ink);border-color:#465064}
+.chip-btn.primary-chip{background:var(--tint);border-color:rgba(81,125,255,.45);color:var(--blueLight)}
+.chip-btn.primary-chip:hover:not(:disabled){background:#263961;color:#fff}
+.chip-btn.subtle-chip{background:transparent;border-style:dashed}
+.shortcut-list{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.hc-summary{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--line2);font-size:11px}
+.hc-row{padding:12px 0;border-bottom:1px solid var(--line2);display:flex;flex-direction:column;gap:6px}
+.hc-row:last-child{border-bottom:0}
+.hc-row-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.hc-badges{display:flex;flex-wrap:wrap;gap:5px}
+.hc-pill{font-size:10px;padding:2px 7px;border-radius:5px;border:1px solid var(--line);background:var(--input);color:var(--muted);font-variant-numeric:tabular-nums}
+.hc-pill.ok{background:#17332B;border-color:#244B3E;color:var(--green)}
+.hc-pill.healed{background:var(--tint);border-color:#344971;color:var(--blueLight)}
+.hc-pill.missing,.hc-pill.error{background:#3C212C;border-color:#693747;color:var(--red)}
+.hc-pill.warn{background:#372C1D;border-color:#51412B;color:var(--amber)}
+[data-theme=light] .chip-btn:hover:not(:disabled){background:#E8EDF8;color:var(--ink);border-color:#B7C4DF}
+[data-theme=light] .chip-btn.primary-chip{background:#EAF0FF;color:#2A54C7;border-color:#BACBF5}
+[data-theme=light] .hc-pill.ok{background:#E8F6EF;border-color:#B7E2CC;color:#1D6A4A}
+[data-theme=light] .hc-pill.healed{background:#EAF0FF;border-color:#BACBF5;color:#2A54C7}
+[data-theme=light] .hc-pill.missing,[data-theme=light] .hc-pill.error{background:#FCECEF;border-color:#F0B8C2;color:#A62940}
